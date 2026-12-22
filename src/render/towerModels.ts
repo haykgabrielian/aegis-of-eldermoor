@@ -100,25 +100,49 @@ function cannon(L: number): TowerModel {
       m.box(0.55, h * 0.8, 0.7, STONE_D, { p: [Math.cos(a) * 1.6, h * 0.4, Math.sin(a) * 1.6], r: [0, -a, 0] });
     }
     if (L >= 2) m.cyl(1.66, 1.7, 0.2, 10, IRON, { p: [0, 0.2 + h * 0.5, 0], shade: 0 });
-    if (L >= 3) m.cyl(1.56, 1.58, 0.16, 10, GOLD, { p: [0, 0.2 + h * 0.86, 0], shade: 0 });
+    if (L >= 3) {
+      // siege bastion: iron-plated buttresses with spikes, a gold-banded skirt and gold merlon caps
+      m.cyl(1.56, 1.58, 0.16, 10, GOLD, { p: [0, 0.2 + h * 0.86, 0], shade: 0 });
+      m.cyl(2.0, 2.15, 0.22, 10, 0x2a2d33, { p: [0, 0.11, 0] });
+      m.cyl(2.04, 2.08, 0.1, 10, GOLD, { p: [0, 0.25, 0], shade: 0 });
+      ringOf(m, 10, 1.56, h + 0.97, 0.52, 0.1, 0.32, GOLD);
+      for (let k = 0; k < 4; k++) {
+        const a = k * PI / 2 + PI / 4, cx = Math.cos(a), sz = Math.sin(a);
+        m.box(0.62, h * 0.62, 0.2, IRON, { p: [cx * 1.98, h * 0.45, sz * 1.98], r: [0, -a + PI / 2, 0], shade: 0.1 });
+        m.box(0.7, 0.12, 0.26, GOLD, { p: [cx * 1.98, h * 0.78, sz * 1.98], r: [0, -a + PI / 2, 0], shade: 0 });
+        m.cone(0.16, 0.7, 4, IRON_L, { p: [cx * 2.3, h * 0.5, sz * 2.3], r: [sz * (PI / 2), 0, -cx * (PI / 2)] });
+        const b = a + PI / 4;
+        m.cone(0.11, 0.55, 4, IRON_L, { p: [Math.cos(b) * 1.95, 0.2 + h * 0.5, Math.sin(b) * 1.95], r: [Math.sin(b) * (PI / 2), 0, -Math.cos(b) * (PI / 2)] });
+      }
+    }
     // stacked cannonballs
     m.ball(0.22, 0x23262b, { p: [1.25, h + 0.68, 0.35] }).ball(0.22, 0x23262b, { p: [1.1, h + 0.68, 0.7] }).ball(0.22, 0x23262b, { p: [1.33, h + 0.68, 0.72] });
     return m;
   });
-  const turret = G('cannon-t' + L, () =>
-    new Model()
-      .cyl(0.95, 1.08, 0.5, 10, IRON, { p: [0, 0.25, 0] })
-      .ball(0.78, IRON_L, { p: [0, 0.55, 0], s: [1, 0.62, 1] })
-      .box(0.3, 0.7, 0.9, WOOD_D, { p: [0.62, 0.7, 0.2] })
-      .box(0.3, 0.7, 0.9, WOOD_D, { p: [-0.62, 0.7, 0.2] }));
-  const len = 2.0 + L * 0.25, br = 0.3 + L * 0.04;
-  const barrel = G('cannon-g' + L, () => {
+  const turret = G('cannon-t' + L, () => {
     const m = new Model()
-      .cyl(br, br + 0.1, len, 10, 0x2a2d33, { p: [0, 0, len / 2 - 0.3], r: [PI / 2, 0, 0], shade: 0.1 })
-      .cyl(br + 0.12, br + 0.12, 0.22, 10, L >= 3 ? GOLD : IRON_L, { p: [0, 0, len - 0.35], r: [PI / 2, 0, 0], shade: 0 })
-      .cyl(br + 0.14, br + 0.14, 0.18, 10, L >= 2 ? GOLD : IRON_L, { p: [0, 0, 0.35], r: [PI / 2, 0, 0], shade: 0 })
-      .ball(br + 0.08, 0x2a2d33, { p: [0, 0, -0.32] })
-      .cyl(br - 0.1, br - 0.1, 0.05, 10, 0x050505, { p: [0, 0, len - 0.24], r: [PI / 2, 0, 0], shade: 0 });
+      .cyl(0.95, 1.08, 0.5, 10, IRON, { p: [0, 0.25, 0] })
+      .ball(0.78, IRON_L, { p: [0, 0.55, 0], s: [1, 0.62, 1] });
+    if (L >= 3) {
+      // armoured gun carriage: wide cheeks, a slanted blast shield and a gold crest
+      m.box(0.26, 0.95, 1.3, IRON, { p: [1.0, 0.82, 0.3] }).box(0.26, 0.95, 1.3, IRON, { p: [-1.0, 0.82, 0.3] });
+      m.box(2.2, 0.14, 1.5, 0x2a2d33, { p: [0, 1.36, 0.3], r: [-0.12, 0, 0] });
+      m.box(2.26, 0.12, 0.16, GOLD, { p: [0, 1.45, 1.02], r: [-0.12, 0, 0], shade: 0 });
+      m.cyl(1.12, 1.12, 0.1, 10, GOLD, { p: [0, 0.5, 0], shade: 0 });
+    } else m.box(0.3, 0.7, 0.9, WOOD_D, { p: [0.62, 0.7, 0.2] }).box(0.3, 0.7, 0.9, WOOD_D, { p: [-0.62, 0.7, 0.2] });
+    return m;
+  });
+  const len = 2.0 + L * 0.25, br = L >= 3 ? 0.33 : 0.3 + L * 0.04;
+  const barrel = G('cannon-g' + L, () => {
+    const m = new Model();
+    // level III fires from twin barrels side by side
+    for (const x of L >= 3 ? [-0.42, 0.42] : [0])
+      m.cyl(br, br + 0.1, len, 10, 0x2a2d33, { p: [x, 0, len / 2 - 0.3], r: [PI / 2, 0, 0], shade: 0.1 })
+        .cyl(br + 0.12, br + 0.12, 0.22, 10, L >= 3 ? GOLD : IRON_L, { p: [x, 0, len - 0.35], r: [PI / 2, 0, 0], shade: 0 })
+        .cyl(br + 0.14, br + 0.14, 0.18, 10, L >= 2 ? GOLD : IRON_L, { p: [x, 0, 0.35], r: [PI / 2, 0, 0], shade: 0 })
+        .ball(br + 0.08, 0x2a2d33, { p: [x, 0, -0.32] })
+        .cyl(br - 0.1, br - 0.1, 0.05, 10, 0x050505, { p: [x, 0, len - 0.24], r: [PI / 2, 0, 0], shade: 0 });
+    if (L >= 3) m.box(1.3, 0.14, 0.3, GOLD, { p: [0, 0, len * 0.5], shade: 0 });
     return m;
   });
   const root = new THREE.Group();
@@ -153,14 +177,32 @@ function ice(L: number): TowerModel {
       m.cone(0.2, 1.3, 4, 0xd8f4ff, { p: [Math.cos(a) * 1.0, H + 0.75, Math.sin(a) * 1.0], r: [-Math.sin(a) * 0.4, 0, Math.cos(a) * 0.4], glow: 1.4 });
     }
     if (L >= 2) m.cyl(1.0, 1.06, 0.16, 6, 0xe6f6ff, { p: [0, 0.5 + sh * 0.55, 0], shade: 0 });
-    if (L >= 3) m.cyl(1.36, 1.36, 0.1, 6, GOLD, { p: [0, H + 0.3, 0], shade: 0 });
+    if (L >= 3) {
+      // glacier spire: a deep-blue dais, three great ice fangs sweeping up past the collar,
+      // a ring of jagged shards between them and a gold-edged crown
+      m.cyl(1.36, 1.36, 0.1, 6, GOLD, { p: [0, H + 0.3, 0], shade: 0 });
+      m.cyl(1.95, 2.15, 0.26, 6, 0x4d6f96, { p: [0, 0.13, 0] });
+      m.cyl(1.98, 2.02, 0.1, 6, GOLD, { p: [0, 0.29, 0], shade: 0 });
+      m.cyl(0.98, 1.02, 0.14, 6, GOLD, { p: [0, 0.5 + sh * 0.82, 0], shade: 0 });
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * PI * 2 + PI / 3, cx = Math.cos(a), sz = Math.sin(a);
+        m.cone(0.46, H + 1.5, 4, 0x8fd8ff, { p: [cx * 1.72, (H + 1.5) / 2, sz * 1.72], r: [sz * 0.16, a, -cx * 0.16], glow: 1.7 });
+        m.cone(0.3, H * 0.62, 4, 0xd8f4ff, { p: [cx * 2.0 - sz * 0.42, H * 0.31, sz * 2.0 + cx * 0.42], r: [sz * 0.42, a, -cx * 0.42], glow: 1.5 });
+        m.cone(0.26, H * 0.5, 4, 0xd8f4ff, { p: [cx * 2.0 + sz * 0.42, H * 0.25, sz * 2.0 - cx * 0.42], r: [sz * 0.5, a, -cx * 0.5], glow: 1.5 });
+        const b = a + PI / 3;
+        m.gem(0.34, 0xbfeeff, { p: [Math.cos(b) * 1.75, 0.62, Math.sin(b) * 1.75], s: [1, 1.7, 1], glow: 2, shade: 0 });
+      }
+    }
     return m;
   });
   const root = new THREE.Group();
   root.add(mesh(base));
   const head = new THREE.Group();
   head.position.y = H + 1.75 + L * 0.1;
-  const crystal = new THREE.Mesh(G('ice-c', () => new Model().gem(0.62, 0xffffff, { s: [1, 1.75, 1], shade: 0 })), glowMat(0xa8ecff, 0x2fa8ff, 1.6, 0.94));
+  // level III: a star of three crossed crystals in place of the single shard
+  const crystal = new THREE.Mesh(L >= 3
+    ? G('ice-c3', () => new Model().gem(0.62, 0xffffff, { s: [1, 1.9, 1], shade: 0 }).gem(0.4, 0xffffff, { s: [1, 2.3, 1], r: [0, 0, 1.05], shade: 0 }).gem(0.4, 0xffffff, { s: [1, 2.3, 1], r: [0, 0, -1.05], shade: 0 }).gem(0.4, 0xffffff, { s: [1, 2.3, 1], r: [1.05, 0, 0], shade: 0 }).gem(0.4, 0xffffff, { s: [1, 2.3, 1], r: [-1.05, 0, 0], shade: 0 }))
+    : G('ice-c', () => new Model().gem(0.62, 0xffffff, { s: [1, 1.75, 1], shade: 0 })), glowMat(0xa8ecff, 0x2fa8ff, 1.6, 0.94));
   crystal.scale.setScalar(0.9 + L * 0.12);
   crystal.castShadow = true;
   head.add(crystal);
@@ -200,7 +242,24 @@ function magic(L: number): TowerModel {
       m.cone(0.2, 1.9, 5, 0x2a2140, { p: [Math.cos(a) * 1.05, H + 1.35, Math.sin(a) * 1.05], r: [-Math.sin(a) * 0.32, 0, Math.cos(a) * 0.32] });
       if (L >= 2) m.gem(0.13, GOLD, { p: [Math.cos(a) * 0.76, H + 2.32, Math.sin(a) * 0.76], shade: 0 });
     }
-    if (L >= 3) m.cyl(0.98, 1.02, 0.16, 8, GOLD, { p: [0, 0.5 + sh * 0.3, 0], shade: 0 });
+    if (L >= 3) {
+      // arcane sanctum: a rune-ringed dais, four obelisks crowned with glowing crystals,
+      // gold flying buttresses up to the tower and a wide gold-trimmed gallery
+      m.cyl(0.98, 1.02, 0.16, 8, GOLD, { p: [0, 0.5 + sh * 0.3, 0], shade: 0 });
+      m.cyl(2.0, 2.2, 0.26, 8, 0x2a2140, { p: [0, 0.13, 0] });
+      m.cyl(2.03, 2.07, 0.1, 8, GOLD, { p: [0, 0.29, 0], shade: 0 });
+      m.cyl(1.62, 1.62, 0.04, 8, 0xe9b8ff, { p: [0, 0.37, 0], glow: 3, shade: 0 });
+      m.cyl(1.55, 1.3, 0.14, 8, GOLD, { p: [0, H + 0.62, 0], shade: 0 });
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * PI * 2, cx = Math.cos(a), sz = Math.sin(a);
+        const oh = sh * 0.72;
+        m.cyl(0.14, 0.32, oh, 4, 0x4a3d6a, { p: [cx * 1.78, 0.26 + oh / 2, sz * 1.78], r: [0, -a + PI / 4, 0] });
+        m.cyl(0.34, 0.34, 0.1, 4, GOLD, { p: [cx * 1.78, 0.3 + oh, sz * 1.78], r: [0, -a + PI / 4, 0], shade: 0 });
+        m.gem(0.3, 0xf0b8ff, { p: [cx * 1.78, 0.78 + oh, sz * 1.78], s: [1, 1.7, 1], glow: 3.2, shade: 0 });
+        m.box(0.09, 1.5, 0.09, GOLD, { p: [cx * 1.28, 0.26 + oh * 0.86, sz * 1.28], r: [sz * 0.82, 0, -cx * 0.82], shade: 0 });
+        m.box(0.14, 1.1, 0.06, 0xe9b8ff, { p: [cx * 1.02, 0.5 + sh * 0.78, sz * 1.02], r: [0, -a + PI / 2, 0], glow: 3.5, shade: 0 });
+      }
+    }
     return m;
   });
   const root = new THREE.Group();
@@ -245,7 +304,32 @@ function poison(L: number): TowerModel {
       m.ball(0.3, 0x9dff4a, { p: [x, 2.05, z], glow: 2.4, shade: 0 }, 1);
       m.cyl(0.07, 0.07, H - 1.2, 5, 0xb87333, { p: [x * 0.8, (H + 2.0) / 2, z * 0.8] });
     }
-    if (L >= 3) m.cyl(1.22, 1.26, 0.16, 8, GOLD, { p: [0, 0.5 + sh * 0.6, 0], shade: 0 });
+    if (L >= 3) {
+      // plague works: a mossy dais, copper coils winding the body, a tall still with a glowing
+      // glass bulb, and a great glass vat of venom at the back
+      m.cyl(1.22, 1.26, 0.16, 8, GOLD, { p: [0, 0.5 + sh * 0.6, 0], shade: 0 });
+      m.cyl(2.0, 2.2, 0.24, 8, 0x3f4a36, { p: [0, 0.12, 0] });
+      m.cyl(2.03, 2.07, 0.1, 8, GOLD, { p: [0, 0.27, 0], shade: 0 });
+      m.torus(1.36, 0.07, 0xb87333, { p: [0, 0.5 + sh * 0.25, 0], r: [PI / 2 + 0.12, 0, 0], shade: 0 }, 8);
+      m.torus(1.3, 0.07, 0xb87333, { p: [0, 0.5 + sh * 0.85, 0], r: [PI / 2 - 0.12, 0, 0], shade: 0 }, 8);
+      // still: copper column, gold collars, glass bulb, bent spout towards the cauldron
+      const sx = 1.62, sz = 0.55, top = H + 2.2;
+      m.cyl(0.2, 0.3, top - 0.24, 7, 0xb87333, { p: [sx, 0.24 + (top - 0.24) / 2, sz] });
+      m.cyl(0.33, 0.33, 0.1, 7, GOLD, { p: [sx, top * 0.4, sz], shade: 0 }).cyl(0.28, 0.28, 0.1, 7, GOLD, { p: [sx, top * 0.75, sz], shade: 0 });
+      m.ball(0.5, 0x9dff4a, { p: [sx, top + 0.38, sz], glow: 2.6, shade: 0 }, 1);
+      m.cyl(0.2, 0.2, 0.14, 7, GOLD, { p: [sx, top + 0.86, sz], shade: 0 });
+      m.cyl(0.09, 0.09, 1.3, 5, 0xb87333, { p: [sx - 0.52, top + 0.18, sz - 0.18], r: [0, 0, 1.15] });
+      // venom vat on a timber frame
+      const vx = -1.55, vz = -0.75;
+      for (const [ox, oz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) m.box(0.12, 1.5, 0.12, WOOD_D, { p: [vx + ox, 0.99, vz + oz] });
+      m.ball(0.72, 0x7dff3a, { p: [vx, 2.3, vz], s: [1, 1.15, 1], glow: 2.2, shade: 0 }, 1);
+      m.cyl(0.74, 0.74, 0.1, 8, IRON, { p: [vx, 2.3, vz], shade: 0 }).cyl(0.3, 0.42, 0.16, 7, IRON, { p: [vx, 3.14, vz], shade: 0 });
+      m.cyl(0.08, 0.08, 1.2, 5, 0xb87333, { p: [vx * 0.62, H + 0.1, vz * 0.62], r: [0.5, 0, -0.9] });
+      for (let k = 0; k < 4; k++) {
+        const a = k * 1.7 + 1.1;
+        m.gem(0.22, 0x9dff4a, { p: [Math.cos(a) * 1.82, 0.5, Math.sin(a) * 1.82], s: [1, 1.6, 1], glow: 2.4, shade: 0 });
+      }
+    }
     return m;
   });
   const pot = G('poison-p' + L, () => {
@@ -257,6 +341,14 @@ function poison(L: number): TowerModel {
     for (let k = 0; k < 3; k++) {
       const a = (k / 3) * PI * 2 + PI / 3;
       m.box(0.16, 0.6, 0.16, IRON, { p: [Math.cos(a) * 0.72, 0.05, Math.sin(a) * 0.72] });
+    }
+    if (L >= 3) {
+      // a fanged gold rim and bubbles rising off the brew
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * PI * 2;
+        m.cone(0.1, 0.42, 4, GOLD, { p: [Math.cos(a) * 1.08, 1.22, Math.sin(a) * 1.08], r: [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35] });
+      }
+      m.ball(0.3, 0xc8ff7a, { p: [0.3, 1.02, -0.2], glow: 2.6, shade: 0 }, 0).ball(0.2, 0xc8ff7a, { p: [-0.4, 0.98, 0.25], glow: 2.6, shade: 0 }, 0).ball(0.14, 0xc8ff7a, { p: [0.05, 1.3, 0.42], glow: 2.6, shade: 0 }, 0);
     }
     return m;
   });
@@ -287,14 +379,27 @@ function lightning(L: number): TowerModel {
     }
     for (let k = 0; k < coils; k++) {
       const t = k / (coils - 1);
-      m.torus(0.92 - t * 0.42, 0.085, 0xc77b3a, { p: [0, 1.75 + t * (sh - 1.6), 0], r: [PI / 2, 0, 0], shade: 0 }, 14);
+      m.torus(0.92 - t * 0.42, 0.085, L >= 3 ? GOLD : 0xc77b3a, { p: [0, 1.75 + t * (sh - 1.6), 0], r: [PI / 2, 0, 0], shade: 0 }, 14);
     }
     m.cyl(0.42, 0.3, 0.3, 8, L >= 2 ? GOLD : 0x8a94a4, { p: [0, H + 0.1, 0], shade: 0 });
-    if (L >= 3)
+    if (L >= 3) {
+      // storm spire: a wide gold-rimmed dais, three outer pylons with bright capacitor tips,
+      // arcing gold struts up to the crown, and a claw of prongs cradling the orb
+      m.cyl(1.9, 2.05, 0.3, 8, 0x2d333d, { p: [0, 0.15, 0] });
+      m.cyl(1.86, 1.9, 0.1, 8, GOLD, { p: [0, 0.33, 0], shade: 0 });
+      m.cyl(0.5, 0.5, 0.1, 8, GOLD, { p: [0, H + 0.3, 0], shade: 0 });
       for (let k = 0; k < 3; k++) {
-        const a = (k / 3) * PI * 2 + PI / 3;
-        m.cone(0.1, 1.2, 4, GOLD, { p: [Math.cos(a) * 0.75, H + 0.6, Math.sin(a) * 0.75], r: [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5] });
+        const a = (k / 3) * PI * 2 + PI / 3, cx = Math.cos(a), sz = Math.sin(a);
+        const ph = sh * 0.62;
+        m.cyl(0.2, 0.3, ph, 6, 0x4b5565, { p: [cx * 1.58, 0.3 + ph / 2, sz * 1.58] });
+        m.cyl(0.3, 0.32, 0.1, 6, GOLD, { p: [cx * 1.58, 0.3 + ph * 0.45, sz * 1.58], shade: 0 });
+        m.cyl(0.26, 0.28, 0.1, 6, GOLD, { p: [cx * 1.58, 0.3 + ph * 0.8, sz * 1.58], shade: 0 });
+        m.ball(0.27, 0xbff4ff, { p: [cx * 1.58, 0.5 + ph, sz * 1.58], shade: 0 }, 0);
+        m.box(0.1, 1.75, 0.1, GOLD, { p: [cx * 1.12, 0.3 + ph + 0.62, sz * 1.12], r: [sz * 0.78, 0, -cx * 0.78], shade: 0 });
+        m.cone(0.11, 1.5, 4, GOLD, { p: [cx * 0.8, H + 0.7, sz * 0.8], r: [sz * 0.42, 0, -cx * 0.42] });
+        m.cone(0.07, 0.8, 4, 0xbff4ff, { p: [-cx * 0.62, H + 0.55, -sz * 0.62], r: [-sz * 0.5, 0, cx * 0.5], shade: 0 });
       }
+    }
     return m;
   });
   const root = new THREE.Group();
@@ -304,11 +409,78 @@ function lightning(L: number): TowerModel {
   const orb = new THREE.Mesh(G('lightning-o', () => new Model().ball(0.5, 0xffffff, { shade: 0 }, 1)), glowMat(0xc8f6ff, 0x38c8ff, 2.0));
   orb.scale.setScalar(0.85 + L * 0.12);
   head.add(orb);
+  const spin: THREE.Object3D[] = [orb];
+  if (L >= 3) {
+    // a tilted ring of charge with three sparks riding it, turning around the orb
+    const ring = new THREE.Mesh(G('lightning-r', () => {
+      const m = new Model().torus(1.0, 0.035, 0xffffff, { r: [PI / 2, 0, 0], shade: 0 }, 20);
+      for (let k = 0; k < 3; k++) m.ball(0.13, 0xffffff, { p: [Math.cos((k / 3) * PI * 2), 0, Math.sin((k / 3) * PI * 2)], shade: 0 }, 0);
+      return m;
+    }), glowMat(0xc8f6ff, 0x38c8ff, 1.6));
+    ring.rotation.z = 0.35;
+    head.add(ring);
+    spin.push(ring);
+  }
   root.add(head);
-  return { root, head, recoil: null, spin: [orb], float: [], glow: orb, glowBase: 2.0, muzzleY: H + 0.75, muzzleLen: 0, height: H + 1.6 };
+  return { root, head, recoil: null, spin, float: [], glow: orb, glowBase: 2.0, muzzleY: H + 0.75, muzzleLen: 0, height: H + 1.6 };
 }
 
-const BUILDERS: Record<TowerId, (L: number) => TowerModel> = { archer, cannon, ice, magic, poison, lightning };
+function banner(L: number): TowerModel {
+  const H = 4.6 + L * 0.7, RED = 0xb8322a, RED_D = 0x7d1f1c;
+  const base = G('banner-b' + L, () => {
+    const m = new Model()
+      .cyl(1.4, 1.7, 0.5, 8, STONE_D, { p: [0, 0.25, 0] })
+      .cyl(1.0, 1.25, 0.6, 8, STONE, { p: [0, 0.8, 0] })
+      .cyl(0.1, 0.14, H - 1, 6, WOOD_D, { p: [0, 1.1 + (H - 1) / 2, 0] })
+      .box(1.9, 0.12, 0.12, WOOD, { p: [0, H - 0.25, 0] });
+    ringOf(m, 6, 1.15, 1.2, 0.34, 0.26, 0.2, STONE_L);
+    // the standard: a long swallow-tailed cloth with a gold stripe
+    const fh = 2.2 + L * 0.35, top = H - 0.32;
+    m.poly([[-0.8, top, 0.04], [0.8, top, 0.04], [0.8, top - fh, 0.04], [0, top - fh + 0.6, 0.04], [-0.8, top - fh, 0.04]], RED, { shade: 0 });
+    m.poly([[0.8, top, -0.04], [-0.8, top, -0.04], [-0.8, top - fh, -0.04], [0, top - fh + 0.6, -0.04], [0.8, top - fh, -0.04]], RED_D, { shade: 0 });
+    m.box(1.6, 0.16, 0.12, GOLD, { p: [0, top - 0.3, 0], shade: 0 }).gem(0.26, GOLD, { p: [0, top - 1.05, 0], s: [1, 1.3, 0.45], shade: 0 });
+    if (L === 2) for (const sx of [-1, 1]) m.box(0.3, fh * 0.6, 0.06, RED_D, { p: [sx * 1.15, top - fh * 0.3, 0] }).cone(0.09, 0.3, 4, GOLD, { p: [sx * 0.95, H - 0.02, 0] });
+    if (L >= 3) {
+      // the royal standard: a wider plinth, gold-edged cloth, a crown on the pole,
+      // two flanking standards and four lit braziers
+      m.cyl(1.95, 2.2, 0.36, 8, STONE_D, { p: [0, 0.18, 0] });
+      for (const sx of [-1, 1]) {
+        m.box(0.14, fh - 0.25, 0.1, GOLD, { p: [sx * 0.74, top - fh / 2 + 0.1, 0], shade: 0 });
+        m.cone(0.11, 0.36, 4, GOLD, { p: [sx * 0.95, H - 0.02, 0], shade: 0 });
+        m.cyl(0.07, 0.09, 3.3, 5, WOOD_D, { p: [sx * 1.62, 2.0, 0], r: [0, 0, -sx * 0.16] });
+        m.poly([[sx * 1.52, 3.55, 0.04], [sx * 2.5, 3.4, 0.04], [sx * 2.2, 3.0, 0.04], [sx * 2.5, 2.6, 0.04], [sx * 1.6, 2.5, 0.04]], RED, { shade: 0 });
+        m.poly([[sx * 1.52, 3.55, -0.04], [sx * 1.6, 2.5, -0.04], [sx * 2.5, 2.6, -0.04], [sx * 2.2, 3.0, -0.04], [sx * 2.5, 3.4, -0.04]], RED_D, { shade: 0 });
+        m.gem(0.13, GOLD, { p: [sx * 1.9, 3.75, 0], shade: 0 });
+      }
+      m.torus(0.4, 0.07, GOLD, { p: [0, H + 0.02, 0], r: [PI / 2, 0, 0], shade: 0 }, 10);
+      for (let k = 0; k < 5; k++) m.cone(0.08, 0.3, 4, GOLD, { p: [Math.cos(k * PI * 0.4) * 0.4, H + 0.2, Math.sin(k * PI * 0.4) * 0.4], shade: 0 });
+      for (let k = 0; k < 4; k++) {
+        const bx = Math.cos(k * PI / 2 + 0.8) * 1.75, bz = Math.sin(k * PI / 2 + 0.8) * 1.75;
+        m.cyl(0.2, 0.12, 0.5, 6, IRON, { p: [bx, 0.6, bz] }).cone(0.17, 0.46, 5, 0xff9a3a, { p: [bx, 1.05, bz], glow: 4, shade: 0 });
+      }
+    }
+    return m;
+  });
+  const root = new THREE.Group();
+  root.add(mesh(base));
+  const head = new THREE.Group();
+  head.position.y = H + 0.3;
+  const orb = new THREE.Mesh(G('banner-o', () => new Model().gem(0.3, 0xffffff, { s: [1, 1.5, 1], shade: 0 })), glowMat(0xffe2a0, 0xff9a2a, 1.6));
+  orb.scale.setScalar(0.9 + L * 0.15);
+  head.add(orb);
+  const spin: THREE.Object3D[] = [orb];
+  if (L >= 3) {
+    // a tilted gold halo that turns around the orb
+    const halo = mesh(G('banner-h', () => new Model().torus(0.66, 0.045, GOLD, { r: [PI / 2, 0, 0], shade: 0 }, 12)));
+    halo.rotation.z = 0.4;
+    head.add(halo);
+    spin.push(halo);
+  }
+  root.add(head);
+  return { root, head, recoil: null, spin, float: [], glow: orb, glowBase: 1.0, muzzleY: H + 0.3, muzzleLen: 0, height: H + 0.8 };
+}
+
+const BUILDERS: Record<TowerId, (L: number) => TowerModel> = { archer, cannon, ice, magic, poison, lightning, banner };
 
 export function buildTowerModel(id: TowerId, level: number): TowerModel {
   const m = BUILDERS[id](level);

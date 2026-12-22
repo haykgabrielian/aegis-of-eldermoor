@@ -29,11 +29,7 @@ export class Environment {
 
   constructor(readonly map: LevelMap, readonly pal: Palette) {
     this.rand = rng(map.def.seed * 7 + 3);
-    const biome = map.def.biome;
-    [STONE, STONE_D, STONE_L] = ({
-      desert: [0xd9b98a, 0xb8946a, 0xead2a6], jungle: [0x9aa08c, 0x767c6a, 0xb6bba6], mountain: [0xa9a9a6, 0x84858a, 0xc4c6c8],
-      canyon: [0xc9906a, 0xa06d4c, 0xdcae8a], graveyard: [0x7c7f8c, 0x5c5f6c, 0x9a9dab], sky: [0xd9dde6, 0xb4bac8, 0xf0f2f6], volcano: [0x6a6062, 0x4a4245, 0x857a7c], void: [0xa8a0d0, 0x8078ac, 0xc8c2ea],
-    } as const)[biome] as unknown as [number, number, number];
+    setStone(map.def.biome);
     this.buildTerrain();
     this.buildRoad();
     this.buildWater();
@@ -113,7 +109,8 @@ export class Environment {
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 }));
+    // the ground is smooth-shaded: flat facets read as a checkerboard on pale ground such as snow
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
     mesh.receiveShadow = true;
     this.group.add(mesh);
   }
@@ -612,19 +609,111 @@ export class Environment {
   }
 
   // ----------------------------------------------------------------- castle
+  /**
+   * The realm's citadel on its own, at the origin, for a portrait on the About screen.
+   * Borrows buildCastle through a bare stand-in, so the picture can never drift from the game.
+   */
+  static citadel(biome: LevelMap['def']['biome'], pal: Palette): THREE.Group {
+    const before: [number, number, number] = [STONE, STONE_D, STONE_L];
+    setStone(biome);
+    const e = Object.create(Environment.prototype) as Environment;
+    Object.assign(e as unknown as Record<string, unknown>, {
+      map: { def: { biome }, castle: { x: 0, y: 0, z: 0, yaw: 0 } }, pal, group: new THREE.Group(),
+      torches: [], flags: [], lights: [], gatePos: new THREE.Vector3(), castleTop: new THREE.Vector3(),
+    });
+    e.buildCastle();
+    for (const l of e.lights) l.removeFromParent();
+    [STONE, STONE_D, STONE_L] = before;
+    return e.group;
+  }
+
   private buildCastle() {
-    const dome = this.map.def.biome === 'desert';
+    const biome = this.map.def.biome;
+    const dome = biome === 'desert';
     const c = this.map.castle, pal = this.pal;
     const g = new THREE.Group();
     g.position.set(c.x, c.y, c.z);
     g.rotation.y = c.yaw;
     const m = new Model();
     const W = 7.6;
+    const PI = Math.PI;
+    /**
+     * Each realm crowns its towers its own way. Draws a roof of radius r sitting at height y and
+     * returns the height of its tip, so poles and flags can stand on it. hs scales the height.
+     */
+    const roof = (x: number, y: number, z: number, r: number, hs = 1): number => {
+      switch (biome) {
+        case 'desert': // onion dome with a gold spire
+          m.ball(r * 0.93, pal.roof, { p: [x, y + r * 0.14, z], s: [1, 1.2, 1] }, 1).cone(r * 0.1, r * 0.6, 6, GOLD, { p: [x, y + r * 1.48, z] });
+          return y + r * 1.78;
+        case 'jungle': { // stepped temple roof with a gold idol
+          const t = 0.85 * hs;
+          // true steps: square stone tiers, each capped with a red-tiled ledge
+          for (let k = 0; k < 3; k++) {
+            const w = r * (1.06 - k * 0.3);
+            m.cyl(w, w, t, 4, k === 2 ? pal.roof : STONE_L, { p: [x, y + t * (k + 0.5), z], r: [0, PI / 4, 0] });
+            m.cyl(w * 1.12, w * 1.12, 0.16, 4, pal.roof, { p: [x, y + t * (k + 1) - 0.08, z], r: [0, PI / 4, 0], shade: 0 });
+          }
+          m.gem(r * 0.2, GOLD, { p: [x, y + t * 3 + r * 0.2, z], s: [1, 1.5, 1], shade: 0 });
+          return y + t * 3 + r * 0.5;
+        }
+        case 'mountain': { // steep slate spire with a snow cap
+          const h = r * 2.3 * hs;
+          m.cone(r, h, 8, pal.roof, { p: [x, y + h / 2, z] });
+          m.cone(r * 0.56, h * 0.52, 8, 0xf4f8ff, { p: [x, y + h * 0.745, z], shade: 0 });
+          return y + h;
+        }
+        case 'canyon': { // flat adobe top: timber beams and a low cloth canopy
+          m.cyl(r * 1.04, r * 0.96, 0.4, 8, STONE_D, { p: [x, y + 0.2, z], shade: 0 });
+          m.box(r * 2.7, 0.16, 0.16, WOOD_D, { p: [x, y + 0.2, z] }).box(0.16, 0.16, r * 2.7, WOOD_D, { p: [x, y + 0.2, z] });
+          for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) m.box(0.12, r * 0.7, 0.12, WOOD_D, { p: [x + ox * r * 0.6, y + 0.4 + r * 0.35, z + oz * r * 0.6] });
+          m.cone(r * 1.15, r * 0.55 * hs, 4, pal.roof, { p: [x, y + 0.4 + r * 0.7 + r * 0.27 * hs, z], r: [0, PI / 4, 0] });
+          return y + 0.4 + r * 0.7 + r * 0.55 * hs;
+        }
+        case 'graveyard': { // gothic needle ringed with pinnacles
+          const h = r * 3.1 * hs;
+          m.cone(r * 0.82, h, 6, pal.roof, { p: [x, y + h / 2, z] });
+          for (let k = 0; k < 4; k++) {
+            const a = (k / 4) * PI * 2 + PI / 4;
+            m.cone(r * 0.2, r * 1.3, 4, 0x2a2438, { p: [x + Math.cos(a) * r * 0.82, y + r * 0.65, z + Math.sin(a) * r * 0.82] });
+          }
+          return y + h;
+        }
+        case 'sky': { // slender gilded cone with a crystal floating above it
+          const h = r * 1.7 * hs;
+          m.cyl(r * 1.04, r * 1.04, 0.16, 10, GOLD, { p: [x, y + 0.08, z], shade: 0 });
+          m.cone(r * 0.96, h, 10, 0xf0f4fa, { p: [x, y + 0.16 + h / 2, z] });
+          m.cone(r * 0.5, h * 0.5, 10, pal.roof, { p: [x, y + 0.2 + h * 0.76, z], shade: 0 });
+          m.gem(r * 0.26, 0xbfeeff, { p: [x, y + h + r * 0.75, z], s: [1, 1.6, 1], glow: 2.4, shade: 0 });
+          return y + h + r * 0.3;
+        }
+        case 'volcano': { // a crown of basalt horns around a burning ember
+          m.cyl(r * 0.92, r * 1.04, 0.6, 8, pal.roof, { p: [x, y + 0.3, z] });
+          for (let k = 0; k < 5; k++) {
+            const a = (k / 5) * PI * 2;
+            m.cone(r * 0.24, r * 1.6 * hs, 4, 0x2a2224, { p: [x + Math.cos(a) * r * 0.86, y + 0.5 + r * 0.7 * hs, z + Math.sin(a) * r * 0.86], r: [Math.sin(a) * 0.38, 0, -Math.cos(a) * 0.38] });
+          }
+          m.gem(r * 0.42, 0xff8a3a, { p: [x, y + 0.6 + r * 0.5, z], s: [1, 1.4, 1], glow: 3, shade: 0 });
+          return y + 0.6 + r * 1.1;
+        }
+        default: { // void: a great glowing crystal with shards at its foot
+          const h = r * 1.5 * hs;
+          m.gem(r * 0.9, 0x9fe8ff, { p: [x, y + h, z], s: [1, 1.9 * hs, 1], glow: 2.2, shade: 0 });
+          for (let k = 0; k < 3; k++) {
+            const a = (k / 3) * PI * 2 + 0.5;
+            m.gem(r * 0.3, 0xd8a8ff, { p: [x + Math.cos(a) * r * 0.75, y + r * 0.4, z + Math.sin(a) * r * 0.75], s: [1, 1.8, 1], glow: 2.2, shade: 0 });
+          }
+          return y + h + r * 0.9 * 1.9 * hs * 0.55;
+        }
+      }
+    };
     m.box(19, 1.6, 19, STONE_D, { p: [0, -0.6, 0], shade: 0.1 });
     // curtain walls
     const wall = (x: number, z: number, len: number, rot: number) => {
       m.box(len, 4.8, 1.3, STONE, { p: [x, 2.4, z], r: [0, rot, 0] });
       m.box(len, 0.35, 1.7, STONE_D, { p: [x, 4.9, z], r: [0, rot, 0], shade: 0 });
+      if (biome === 'mountain') m.box(len, 0.14, 1.5, 0xf4f8ff, { p: [x, 5.12, z], r: [0, rot, 0], shade: 0 });
+      if (biome === 'jungle') for (let v = -1; v <= 1; v++) m.box(0.5, 1.6 + (v & 1) * 1.1, 0.12, 0x3f8a2f, { p: [x + Math.cos(rot) * v * len * 0.3 + Math.sin(rot) * 0.72, 4.0 - (v & 1) * 0.5, z - Math.sin(rot) * v * len * 0.3 + Math.cos(rot) * 0.72], r: [0, rot, 0], shade: 0.2 });
       const n = Math.floor(len / 1.5);
       for (let k = 0; k < n; k++) {
         const o = (k - (n - 1) / 2) * 1.5;
@@ -647,10 +736,9 @@ export class Environment {
           m.box(0.7, 0.6, 0.4, STONE_L, { p: [x + Math.cos(a) * 2.2, 8.5, z + Math.sin(a) * 2.2], r: [0, -a + Math.PI / 2, 0], shade: 0 });
         }
         m.cyl(1.5, 1.6, 1.0, 10, STONE, { p: [x, 8.7, z] });
-        if (dome) m.ball(2.05, pal.roof, { p: [x, 9.5, z], s: [1, 1.2, 1] }, 1).cone(0.22, 1.3, 6, GOLD, { p: [x, 12.4, z] });
-        else m.cone(2.2, 3.4, 10, pal.roof, { p: [x, 10.9, z] });
-        m.cyl(0.05, 0.05, 1.6, 4, IRON, { p: [x, 13.2, z] });
-        this.addFlag(g, x, 13.5, z, 0.9);
+        const top = roof(x, 9.2, z, 2.2);
+        m.cyl(0.05, 0.05, 1.6, 4, IRON, { p: [x, top + 0.5, z] });
+        this.addFlag(g, x, top + 1.2, z, 0.9);
       }
     // gatehouse
     m.box(5.8, 7.0, 3.4, STONE, { p: [0, 3.5, W + 0.3] });
@@ -666,8 +754,7 @@ export class Environment {
     for (const sx of [-1, 1]) {
       m.cyl(1.0, 1.15, 8.6, 8, STONE, { p: [sx * 3.2, 4.3, W + 1.7] });
       m.cyl(1.3, 1.0, 0.5, 8, STONE_D, { p: [sx * 3.2, 8.8, W + 1.7], shade: 0 });
-      if (dome) m.ball(1.2, pal.roof, { p: [sx * 3.2, 9.3, W + 1.7], s: [1, 1.25, 1] }, 1).cone(0.14, 0.9, 6, GOLD, { p: [sx * 3.2, 11.1, W + 1.7] });
-      else m.cone(1.35, 2.3, 8, pal.roof, { p: [sx * 3.2, 10.2, W + 1.7] });
+      roof(sx * 3.2, 9.05, W + 1.7, 1.35);
       this.torches.push(new THREE.Vector3(sx * 2.0, 2.9, W + 2.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw).add(g.position));
       m.box(0.12, 0.12, 0.6, IRON, { p: [sx * 2.0, 2.5, W + 2.3] });
     }
@@ -681,14 +768,33 @@ export class Environment {
       m.box(0.8, 0.7, 0.8, STONE_L, { p: [px, 11.35, pz - 1.4], shade: 0 });
     }
     if (dome) m.cyl(3.3, 3.5, 0.9, 12, STONE, { p: [0, 11.5, -1.4] }).ball(3.3, pal.roof, { p: [0, 12.0, -1.4], s: [1, 1.1, 1] }, 2).cone(0.3, 1.6, 6, GOLD, { p: [0, 16.0, -1.4] });
-    else m.cone(4.4, 4.6, 4, pal.roof, { p: [0, 13.4, -1.4], r: [0, Math.PI / 4, 0] });
-    m.cyl(0.07, 0.07, 2.4, 4, IRON, { p: [0, 16.6, -1.4] });
-    m.gem(0.3, GOLD, { p: [0, 15.8, -1.4] });
-    this.addFlag(g, 0, 17.1, -1.4, 1.5);
+    const keepTop = dome ? 15.8 : roof(0, 11.1, -1.4, 3.5, 0.8);
+    m.cyl(0.07, 0.07, 2.4, 4, IRON, { p: [0, keepTop + 0.8, -1.4] });
+    if (dome) m.gem(0.3, GOLD, { p: [0, 15.8, -1.4] });
+    this.addFlag(g, 0, keepTop + 1.9, -1.4, 1.5);
     m.cyl(1.15, 1.25, 13.5, 8, STONE, { p: [3.3, 6.75, -4.7] });
     m.cyl(1.45, 1.15, 0.5, 8, STONE_D, { p: [3.3, 13.6, -4.7], shade: 0 });
-    if (dome) m.ball(1.4, pal.roof, { p: [3.3, 14.3, -4.7], s: [1, 1.3, 1] }, 1).cone(0.14, 1.0, 6, GOLD, { p: [3.3, 16.4, -4.7] });
-    else m.cone(1.55, 2.8, 8, pal.roof, { p: [3.3, 15.2, -4.7] });
+    roof(3.3, 13.8, -4.7, 1.55);
+    // realm touches on the keep
+    if (biome === 'canyon') {
+      for (let k = -2; k <= 2; k++) for (const yy of [4.2, 8.4]) m.cyl(0.13, 0.13, 0.9, 5, WOOD_D, { p: [k * 1.3, yy, 2.2], r: [PI / 2, 0, 0] });
+      m.box(4.6, 0.12, 2.0, pal.banner, { p: [0, 6.2, W + 3.0], r: [0.35, 0, 0], shade: 0.3 });
+    } else if (biome === 'graveyard') {
+      for (const sx of [-1, 1]) for (const zz of [-3.6, 0.8]) m.box(0.7, 7.5, 1.8, STONE_D, { p: [sx * 3.9, 3.4, zz], r: [0, 0, sx * 0.22] });
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.cone(0.22, 1.6, 4, 0x2a2438, { p: [sx * 3.5, 12.2, sz * 3.5 - 1.4] });
+    } else if (biome === 'sky') {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.cyl(2.1, 2.14, 0.22, 10, GOLD, { p: [sx * W, 6.2, sz * W], shade: 0 });
+      m.cyl(3.4, 3.4, 0.2, 4, GOLD, { p: [0, 8.2, -1.4], r: [0, PI / 4, 0], shade: 0 });
+    } else if (biome === 'volcano') {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.cone(0.3, 2.0, 4, 0x2a2224, { p: [sx * 3.4, 12.0, sz * 3.4 - 1.4], r: [sz * 0.3, 0, -sx * 0.3] });
+    } else if (biome === 'void') {
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * PI * 2 + 0.4;
+        m.gem(0.45 + (k % 2) * 0.2, k % 2 ? 0xd8a8ff : 0x9fe8ff, { p: [Math.cos(a) * 5.6, 9 + (k % 3) * 1.6, Math.sin(a) * 5.6 - 1.4], s: [1, 2, 1], glow: 2.2, shade: 0 });
+      }
+    } else if (biome === 'jungle') {
+      for (const sx of [-1, 1]) m.box(0.6, 5.5, 0.14, 0x3f8a2f, { p: [sx * 1.9, 7.4, 1.98], shade: 0.2 }).box(0.14, 4.2, 0.6, 0x3f8a2f, { p: [sx * 3.38, 8.0, -2.6], shade: 0.2 });
+    }
     // courtyard details
     m.cyl(0.9, 1.0, 0.7, 8, STONE_D, { p: [-4.2, 0.35, 3.6] }).cyl(0.7, 0.7, 0.1, 8, 0x3a6a8a, { p: [-4.2, 0.72, 3.6], shade: 0 });
     m.box(1.6, 1.0, 1.0, WOOD, { p: [4.2, 0.5, 3.8], r: [0, 0.3, 0] }).box(0.9, 0.9, 0.9, WOOD_D, { p: [4.9, 0.45, 2.6], r: [0, 0.8, 0] });
@@ -707,7 +813,13 @@ export class Environment {
       }
     }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) win.box(0.4, 0.9, 0.1, 0xffffff, { p: [sx * W, 5.6, sz * W + 2.2], shade: 0 });
-    const wm = new THREE.Mesh(win.build(), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.7, 0.7) }));
+    if (biome === 'volcano') {
+      for (const xx of [-2.6, 0, 2.6]) win.box(0.16, 5 + Math.abs(xx), 0.08, 0xffffff, { p: [xx, 2.6 + Math.abs(xx) * 0.5, 1.93], r: [0, 0, xx * 0.05], shade: 0 });
+      for (const sx of [-1, 1]) win.box(0.08, 6, 0.16, 0xffffff, { p: [sx * 3.33, 3.2, -3.4], shade: 0 });
+    }
+    const glowBy: Record<string, [number, number, number]> = { graveyard: [0.8, 2.4, 1.1], volcano: [3.0, 1.0, 0.25], void: [1.7, 1.2, 3.0], sky: [1.5, 2.1, 2.8], mountain: [2.6, 1.9, 0.9] };
+    const wc = glowBy[biome] ?? [2.6, 1.7, 0.7];
+    const wm = new THREE.Mesh(win.build(), new THREE.MeshBasicMaterial({ color: new THREE.Color(wc[0], wc[1], wc[2]) }));
     g.add(wm);
 
     this.group.add(g);
@@ -881,3 +993,10 @@ export class Environment {
 }
 
 export { clamp };
+
+function setStone(biome: LevelMap['def']['biome']) {
+  [STONE, STONE_D, STONE_L] = ({
+    desert: [0xd9b98a, 0xb8946a, 0xead2a6], jungle: [0x9aa08c, 0x767c6a, 0xb6bba6], mountain: [0xa9a9a6, 0x84858a, 0xc4c6c8],
+    canyon: [0xc9906a, 0xa06d4c, 0xdcae8a], graveyard: [0x7c7f8c, 0x5c5f6c, 0x9a9dab], sky: [0xd9dde6, 0xb4bac8, 0xf0f2f6], volcano: [0x6a6062, 0x4a4245, 0x857a7c], void: [0xa8a0d0, 0x8078ac, 0xc8c2ea],
+  } as const)[biome] as unknown as [number, number, number];
+}

@@ -13,6 +13,8 @@ export const I = {
   speaker: s('<path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4z" fill="currentColor"/><path d="M15.500 9a4.200 4.200 0 010 6M18 6.500a7.800 7.800 0 010 11"/>'),
   note: s('<path d="M9 18V5.500l11-2V16"/><circle cx="6.500" cy="18" r="2.500" fill="currentColor"/><circle cx="17.500" cy="16" r="2.500" fill="currentColor"/>'),
   sword: s('<path d="M14.500 3.500H20.500V9.500L10 20 4 14z" fill="currentColor" fill-opacity=".15"/><path d="M20.500 3.500L9 15M4 14l6 6M3 21l3.500-3.500M6.500 11.500l6 6"/>'),
+  book: s('<path d="M4 5.500A2.500 2.500 0 016.500 3H20v15H6.500A2.500 2.500 0 004 20.500z" fill="currentColor" fill-opacity=".15"/><path d="M4 20.500A2.500 2.500 0 006.500 21H20v-3M9 8h7M9 12h5"/>'),
+  spark: s('<path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/>'),
   scroll: s('<path d="M6 3.500h11a2 2 0 012 2v12.500a2.500 2.500 0 01-2.500 2.500H8.500A2.500 2.500 0 016 18z"/><path d="M6 6.500H4.500a1.500 1.500 0 010-3H6M9.500 8.500h6M9.500 12h6M9.500 15.500h4"/>'),
   back: s('<path d="M10 6l-6 6 6 6M4 12h16"/>'),
   horn: s('<path d="M3 10.500v3l11 5v-13z" fill="currentColor" fill-opacity=".2"/><path d="M3 10.500v3l11 5v-13zM17 9a4 4 0 010 6M19.500 6.500a8 8 0 010 11M6 14.500V19h3v-3.200"/>'),

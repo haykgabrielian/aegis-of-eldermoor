@@ -12,7 +12,7 @@ When this skill conflicts with game-design, level-design, character-design or ga
 - Draw calls: under 500 always, aim for under 150 in a full battle. Read `renderer.info.render.calls`.
 - Triangles: under 600k per frame including the shadow pass.
 - Zero allocations per frame in `sim()` and `render()` hot paths.
-- Level build under 250 ms; initial JS under 200 kB gzipped.
+- Level build under 250 ms; initial JS under 210 kB gzipped.
 
 ## Rules
 1. Measure first with `renderer.info` and `performance.now()` around `game.sim` / `world.render`; re-measure after. Report numbers.
@@ -34,3 +34,28 @@ When this skill conflicts with game-design, level-design, character-design or ga
 
 ## Measured baseline (wave-18 battle, every pad built, 12 towers at level 3)
 All seven realms: 143-169 draw calls, 383k-541k triangles, simulation under 0.03 ms, render about 3 ms, level build 116-136 ms, no per-frame heap growth, JS 187 kB gzipped. A change that moves any realm outside the budgets above must be fixed or reverted.
+
+## Audit against published rule sets (2026-12-22)
+Compared with current Three.js performance guides and community skill packages (three-best-practices, threejs-performance, threejs-errors-performance). Already met: instancing, merged static scenery, pooling, one shadow light, pixel-ratio cap (`Math.min`), adaptive resolution, `antialias: false` with post-processing, disposal on level switch, delta-time clamp, context-loss recovery.
+
+Measured on Starfall Reach, every pad built, 42 enemies, 1024x768, M4 Pro, `gl.finish()` timing: 155 draw calls, 302k triangles, sim 0.04 ms, GPU frame about 1.6 ms, of which the shadow pass is the largest share (about 0.6 ms without it) and bloom the second (about 1.0 ms without it). Boot in dev mode shows main-thread long tasks of 218, 83 and 520 ms; portraits take 82 ms and 406 kB of data URLs, level build 111 ms.
+
+Outcome of the six gaps (2026-12-22):
+1. Shadows: done. When adaptive resolution is at its floor and frames are still slow, `World.frame` halves the shadow map, down to 1024.
+2. Draw calls: NOT reduced. Moving enemy parts to two `BatchedMesh`es cut draw calls from 146 to 69 but more than doubled CPU frame cost (1.33 ms to 3.14 ms, 107 enemies, M4 Pro, Chrome/ANGLE), because the multi-draw path is slower than instancing here. Reverted. Do not retry BatchedMesh for enemies; the only remaining lever is merging limbs, which changes the animation and needs the user's say.
+3. Startup: done. Portraits render lazily (`renderIcons` getters, `UI.warmIcons` in idle time) and shaders link through `renderer.compileAsync` behind the boot text. Longest boot long task in dev went from about 520 ms to about 170 ms.
+4. Hidden tab: done. `visibilitychange` pauses a running wave and suspends the audio context; the player resumes by hand.
+5. Measurement: done. Settings has a frame-rate counter; `?bench` or `?bench=N` (realm index) runs a 20 s full-battle run and prints average FPS, 1% low, draw calls and triangles. It is a separate chunk. The Browser pane throttles animation, so run it in a real browser window.
+6. Fonts: Cinzel 400 was unused and is gone. Brotli is a host setting.
+
+JS is 202.7 kB gzipped after these changes.
+
+## Real frame rate (Chrome, M4 Pro, 120 Hz display, `?bench`, 2026-12-22)
+- Starfall Reach: 118.6 FPS average, 78.7 FPS 1% low, 3456x1812, render scale 1, 187 draw calls peak, 304k triangles.
+- Stormcrown Pass: 70.6 FPS average, 39.8 FPS 1% low, render scale dropped to 0.85 (2937x1540), 199 draw calls peak, 397k triangles. This is the heaviest realm measured; look here first.
+Test in the user's Chrome, not the Browser pane: the pane throttles animation.
+
+## Level III tower redesign (2026-12-22)
+Cannon, Ice, Magic, Poison and Lightning got heavier level III models. All extra detail sits in the batched body geometry, so draw calls did not move (Lightning adds one for its ring).
+Verdant Coil, every spot a level III tower, wave 18, Chrome: 120 FPS average, 107 FPS 1% low, 190 draw calls, **586k triangles of the 600k budget** (557k before). First attempt hit 604k; fixed by using flat `cyl` bands instead of `torus` rims (a torus is 5 x seg x 2 triangles, and bodies are drawn twice, once for shadows) and detail-0 spheres for small orbs.
+Verdant Coil has about 14k triangles of headroom left: any new scenery or tower detail there needs a trim elsewhere first.

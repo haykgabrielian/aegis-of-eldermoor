@@ -175,7 +175,7 @@ body.intro #hud > *:not(#skip):not(#banner) { opacity: 0; pointer-events: none; 
 .ib.active { background: linear-gradient(180deg, #f3cf7a, #b98428); color: #201503; }
 .ib .ic { width: 16px; height: 16px; }
 
-#wavepanel { position: absolute; top: 68px; left: 12px; width: 232px; padding: 12px 12px 10px; }
+#wavepanel { position: absolute; top: 68px; left: 12px; width: 284px; padding: 12px 12px 10px; }
 .wp-head span { font: 600 10px var(--display); letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
 .wp-head span.special { color: #ff9a6a; }
 .wp-head h4 { font: 700 15px/1.2 var(--display); letter-spacing: 0.03em; color: var(--gold-hi); margin: 3px 0 9px; }
@@ -360,7 +360,7 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 16px; border-radius
 
 /* ---------- responsive ---------- */
 @media (max-width: 1100px) {
-  #wavepanel { width: 200px; }
+  #wavepanel { width: 244px; }
   #selpanel { width: 264px; bottom: 122px; }
   .tw { width: 66px; }
   .tw img { width: 46px; height: 46px; }
@@ -413,10 +413,10 @@ nav { width: 290px; }
 #ab-body.ab-towers { grid-template-columns: 1fr; }
 .ab-card { display: flex; gap: 16px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--panel-hi), var(--panel)); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); animation: fadein 0.3s ease both; }
 .ab-card.boss { border-color: rgba(255, 111, 94, 0.6); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 0 40px rgba(255, 80, 60, 0.12); }
-.ab-pic { position: relative; flex: 0 0 112px; height: 112px; border-radius: 10px; background: radial-gradient(circle at 50% 60%, rgba(227, 182, 87, 0.22), rgba(0, 0, 0, 0.25) 70%); display: grid; place-items: center; }
-.ab-pic img { width: 112px; height: 112px; object-fit: contain; }
-.ab-pic .tag { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); font: 700 9.5px var(--display); letter-spacing: 0.16em; text-transform: uppercase; padding: 3px 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.7); color: #9fd8ff; border: 1px solid currentColor; white-space: nowrap; }
-.ab-pic .tag.boss { color: #ff8a7a; top: 6px; bottom: auto; }
+.ab-pic { flex: 0 0 112px; align-self: flex-start; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.ab-pic img { width: 112px; height: 112px; object-fit: contain; border-radius: 10px; background: radial-gradient(circle at 50% 60%, rgba(227, 182, 87, 0.22), rgba(0, 0, 0, 0.25) 70%); }
+.ab-pic .tag { font: 700 9.5px var(--display); letter-spacing: 0.16em; text-transform: uppercase; padding: 3px 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.45); color: #9fd8ff; border: 1px solid currentColor; white-space: nowrap; }
+.ab-pic .tag.boss { color: #ff8a7a; }
 .ab-text { flex: 1; min-width: 0; }
 .ab-text small { font: 600 11px var(--display); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
 .ab-text h4 { font: 700 21px var(--display); letter-spacing: 0.05em; color: #fff; margin-bottom: 4px; }
@@ -462,3 +462,53 @@ nav { width: 290px; }
 .chips.dmg em { font-style: italic; color: var(--muted); font-size: 13px; margin-right: 2px; }
 .ab-card.realm > * { flex: 0 0 auto; }
 #ab-body { grid-auto-rows: max-content; }
+#bossbar.away .bb-track { opacity: 0.35; }
+#bossbar.away .bb-name span::after { content: ' · underground'; opacity: 0.8; }
+#fps { position: fixed; left: 8px; bottom: 8px; z-index: 55; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); color: #cfe7b0; font: 12px ui-monospace, Menlo, monospace; pointer-events: none; }
+#bench { position: fixed; right: 12px; top: 12px; z-index: 70; margin: 0; padding: 10px 14px; border-radius: 8px; background: rgba(0, 0, 0, 0.8); color: #e8dfc8; font: 12px/1.5 ui-monospace, Menlo, monospace; }
+
+/* ---------- menu pass: readable sizes, keyboard focus, scaling with the window ---------- */
+:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; border-radius: 6px; }
+canvas#scene:focus-visible, #worldmap .terr:focus { outline: none; }
+#worldmap .terr:focus-visible .land { stroke: var(--gold-hi); stroke-width: 5; stroke-dasharray: none; filter: brightness(1.08); }
+
+.menu-col { width: clamp(320px, 27vw, 470px); }
+#menu .mbtn { width: clamp(270px, 21vw, 360px); font-size: clamp(15px, 1.02vw, 18px); padding: clamp(13px, 0.95vw, 17px) 22px; }
+.logo p { font-size: clamp(18px, 1.25vw, 22px); color: #ded5c0; text-shadow: 0 2px 10px #000, 0 0 3px #000; }
+
+#worldmap svg { max-height: calc(100vh - 350px); }
+#worldmap text { stroke-width: 6px; }
+#worldmap .num { font-size: 14px; }
+#worldmap .tname { font-size: 17px; }
+#worldmap .hidden-land .tname { fill: #fff; letter-spacing: 0.12em; }
+#worldmap .tstars { font-size: 13.5px; }
+#lv-info { width: min(980px, 94vw); padding: 18px 24px; }
+#lv-info small { font-size: 13px; }
+#lv-info h4 { font-size: 26px; margin-bottom: 6px; }
+#lv-info p { font-size: 17px; }
+
+.ab-tabs button { font-size: 14px; }
+#ab-body { grid-template-columns: repeat(auto-fill, minmax(370px, 1fr)); padding-bottom: 44px; -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 40px), transparent); }
+.ab-pic .tag { font-size: 12px; letter-spacing: 0.1em; }
+.ab-text small { font-size: 12px; }
+.ab-stat { grid-template-columns: 66px 1fr 50px; font-size: 14px; }
+.ab-stat span { font-size: 12px; letter-spacing: 0.1em; }
+#about .chip { font-size: 12px; padding: 4px 9px; letter-spacing: 0.07em; }
+#about .diff { font-size: 12px; }
+.ab-levels figcaption { font-size: 12px; letter-spacing: 0.1em; }
+.ab-table { font-size: 14.5px; }
+.ab-table th { font-size: 12px; }
+.ab-table td i { font-size: 13px; }
+.ab-art .num { font-size: 14px; }
+
+#modal-card h5 { font-size: 12px; }
+.sl { grid-template-columns: 20px 74px 1fr 38px; }
+.sl b { font-size: 14px; color: var(--text); }
+.seg button { font-size: 12px; }
+.tog small { font-size: 14px; }
+
+.ab-cit { display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; padding: 8px 10px 8px 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255, 255, 255, 0.08); }
+.ab-cit img { width: 104px; height: 104px; flex: none; object-fit: contain; border-radius: 8px; background: radial-gradient(circle at 50% 60%, rgba(227, 182, 87, 0.2), rgba(0, 0, 0, 0.2) 70%); }
+.ab-cit small { display: block; }
+.ab-cit b { display: block; font: 700 16px var(--display); letter-spacing: 0.04em; color: #fff; margin: 1px 0 3px; }
+.ab-cit p { margin: 0; font-size: 14px; }

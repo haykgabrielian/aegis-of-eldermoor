@@ -1,6 +1,6 @@
 import type { DamageType } from './towers';
 
-export type EnemyId = 'goblin' | 'skeleton' | 'orc' | 'knight' | 'troll' | 'dragon' | 'boss';
+export type EnemyId = 'goblin' | 'skeleton' | 'orc' | 'knight' | 'troll' | 'dragon' | 'shaman' | 'bearer' | 'bat' | 'boss' | 'wyrm' | 'treant' | 'giant' | 'titan' | 'lich' | 'roc' | 'infernal' | 'herald';
 
 export interface EnemyDef {
   id: EnemyId;
@@ -26,9 +26,15 @@ export interface EnemyDef {
   regen: number;
   traits: string[];
   cap: number;
+  /** Bosses get the big health bar, cannot be frozen or staggered, and run their own ability script. */
+  boss?: boolean;
+  /** Heals allies within 7 by this share of their health every 3 s. */
+  heal?: number;
+  /** Allies within 6 take this much less damage while it lives (0.35 = 35% less). */
+  guard?: number;
 }
 
-export const ENEMY_ORDER: EnemyId[] = ['goblin', 'skeleton', 'orc', 'knight', 'troll', 'dragon', 'boss'];
+export const ENEMY_ORDER: EnemyId[] = ['goblin', 'skeleton', 'orc', 'knight', 'troll', 'dragon', 'shaman', 'bearer', 'bat', 'boss', 'wyrm', 'treant', 'giant', 'titan', 'lich', 'roc', 'infernal', 'herald'];
 
 export const ENEMIES: Record<EnemyId, EnemyDef> = {
   goblin: {
@@ -67,10 +73,77 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     scale: 1.25, radius: 1.5, height: 1.6, stride: 2.3, chill: 1, regen: 0,
     traits: ['Flying', 'Weak to frost'], cap: 28,
   },
+  shaman: {
+    id: 'shaman', name: 'Shaman', desc: 'A masked healer who walks in the middle of the pack. Every few seconds it mends everything around it. Kill it first.',
+    hp: 80, speed: 2.0, gold: 16, damage: 1, armor: 0, resist: { magic: 0.8, physical: 1.15 }, flying: false,
+    scale: 1.0, radius: 0.7, height: 2.2, stride: 2.2, chill: 1, regen: 0, heal: 0.07,
+    traits: ['Heals allies', 'Fragile', 'Resists arcane'], cap: 20,
+  },
+  bearer: {
+    id: 'bearer', name: 'Shield Bearer', desc: 'Carries a ward-shield that covers the troops around it: while it lives they take a third less damage. Armored, but lightning finds the gaps.',
+    hp: 170, speed: 1.7, gold: 20, damage: 1, armor: 0.35, resist: { lightning: 1.35, magic: 1.15, poison: 0.8 }, flying: false,
+    scale: 1.2, radius: 0.85, height: 2.5, stride: 2.0, chill: 0.9, regen: 0, guard: 0.35,
+    traits: ['Shields allies', 'Armored', 'Weak to lightning'], cap: 20,
+  },
+  bat: {
+    id: 'bat', name: 'Bat Swarm', desc: 'Dozens of small, fast flyers that head straight for the citadel together. One arrow at a time will not stop them; chains and frost will.',
+    hp: 24, speed: 4.2, gold: 3, damage: 1, armor: 0, resist: { lightning: 1.3, frost: 1.2 }, flying: true,
+    scale: 0.55, radius: 0.5, height: 1.0, stride: 1, chill: 1, regen: 0,
+    traits: ['Flying', 'Swarm', 'Fast', 'Weak to lightning'], cap: 70,
+  },
   boss: {
     id: 'boss', name: 'Dread Warlord', desc: 'Rallies nearby troops, stuns towers with a ground slam and summons reinforcements as he weakens.',
     hp: 3000, speed: 1.45, gold: 400, damage: 6, armor: 0.3, resist: { poison: 0.6, frost: 0.8 }, flying: false,
     scale: 2.7, radius: 1.8, height: 5.2, stride: 1.25, chill: 0.3, regen: 0,
-    traits: ['War cry', 'Tower stun', 'Summons', 'Immune to freeze'], cap: 3,
+    traits: ['War cry', 'Tower stun', 'Summons', 'Immune to freeze'], cap: 3, boss: true,
+  },
+  // ---- realm guardians: one per realm, met on the final wave
+  wyrm: {
+    id: 'wyrm', name: 'Dune Wyrm', desc: 'A horned serpent of the deep sand. It dives under the dunes where nothing can touch it, then erupts further down the road with scavengers in its wake.',
+    hp: 2500, speed: 1.6, gold: 450, damage: 6, armor: 0.2, resist: { frost: 1.3, poison: 0.8 }, flying: false,
+    scale: 1.7, radius: 1.9, height: 4.6, stride: 1.5, chill: 0.3, regen: 0,
+    traits: ['Burrows', 'Untargetable underground', 'Summons', 'Immune to freeze'], cap: 2, boss: true,
+  },
+  treant: {
+    id: 'treant', name: 'Elder Treant', desc: 'The oldest tree of the jungle, walking. It binds nearby towers in vines and regrows its bark, unless poison rots it.',
+    hp: 3300, speed: 1.3, gold: 450, damage: 6, armor: 0.4, resist: { poison: 1.35, lightning: 0.8, frost: 0.9 }, flying: false,
+    scale: 2.5, radius: 1.9, height: 6.0, stride: 1.2, chill: 0.3, regen: 0.004,
+    traits: ['Entangles towers', 'Regrows', 'Thick bark', 'Immune to freeze'], cap: 2, boss: true,
+  },
+  giant: {
+    id: 'giant', name: 'Frost Giant', desc: 'Winter given legs. Towers near it fire slower, it hurls ice at your strongest tower, and cold cannot slow it at all.',
+    hp: 3100, speed: 1.35, gold: 450, damage: 6, armor: 0.25, resist: { frost: 0.25, magic: 1.25, explosive: 1.15 }, flying: false,
+    scale: 2.8, radius: 1.9, height: 6.4, stride: 1.2, chill: 0, regen: 0,
+    traits: ['Chilling aura', 'Freezes a tower', 'Immune to slow', 'Weak to arcane'], cap: 2, boss: true,
+  },
+  titan: {
+    id: 'titan', name: 'Rockslide Titan', desc: 'A piece of the canyon wall that stood up. It hurls boulders that bury a tower for a long while, and bolts and shells barely chip it.',
+    hp: 3200, speed: 1.25, gold: 450, damage: 6, armor: 0.5, resist: { magic: 1.3, lightning: 1.15, poison: 0.7 }, flying: false,
+    scale: 2.7, radius: 2.0, height: 6.2, stride: 1.2, chill: 0.3, regen: 0,
+    traits: ['Buries towers', 'Stone hide', 'Weak to arcane', 'Immune to freeze'], cap: 2, boss: true,
+  },
+  lich: {
+    id: 'lich', name: 'Lich King', desc: 'The crowned dead of Hollowmere. He keeps raising husks from the graves beside the road and drinks strength from every one that falls near him.',
+    hp: 2600, speed: 1.35, gold: 450, damage: 6, armor: 0.1, resist: { poison: 0.4, physical: 0.8, explosive: 1.3, magic: 1.15 }, flying: false,
+    scale: 2.3, radius: 1.7, height: 5.6, stride: 1.2, chill: 0.3, regen: 0,
+    traits: ['Raises husks', 'Feeds on the fallen', 'Resists poison', 'Immune to freeze'], cap: 2, boss: true,
+  },
+  roc: {
+    id: 'roc', name: 'Storm Roc', desc: 'A thunderbird the size of a tower. It flies straight for the citadel, its gales blow arrows aside, and wyverns answer its call.',
+    hp: 800, speed: 0.95, gold: 450, damage: 6, armor: 0, resist: { frost: 1.3, lightning: 0.75 }, flying: true,
+    scale: 1.9, radius: 2.4, height: 2.6, stride: 1, chill: 0.3, regen: 0,
+    traits: ['Flying', 'Gale deflects arrows', 'Calls wyverns', 'Weak to frost'], cap: 2, boss: true,
+  },
+  infernal: {
+    id: 'infernal', name: 'Infernal Lord', desc: 'A furnace in the shape of a king. Everything marching near him runs hot and fast, and his eruptions knock out the towers around him.',
+    hp: 3000, speed: 1.3, gold: 450, damage: 6, armor: 0.3, resist: { frost: 1.35, explosive: 0.6, poison: 0.8 }, flying: false,
+    scale: 2.6, radius: 1.9, height: 6.2, stride: 1.2, chill: 0.3, regen: 0,
+    traits: ['Hastening aura', 'Eruption stuns towers', 'Weak to frost', 'Immune to freeze'], cap: 2, boss: true,
+  },
+  herald: {
+    id: 'herald', name: 'Void Herald', desc: 'A robed thing from between the stars. It tears rifts ahead of itself that pour troops onto the road, and steps through space when badly hurt.',
+    hp: 2700, speed: 1.3, gold: 450, damage: 6, armor: 0.15, resist: { magic: 0.6, lightning: 1.25, physical: 1.1 }, flying: false,
+    scale: 2.4, radius: 1.7, height: 5.8, stride: 1.2, chill: 0.3, regen: 0,
+    traits: ['Opens rifts', 'Blinks forward', 'Resists arcane', 'Immune to freeze'], cap: 2, boss: true,
   },
 };

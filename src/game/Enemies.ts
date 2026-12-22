@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ENEMIES, ENEMY_ORDER, EnemyDef, EnemyId } from '../config/enemies';
 import type { DamageType } from '../config/towers';
-import { enemyVisual, EnemyVisual } from '../render/enemyModels';
+import { enemyVisual, EnemyVisual, PartKind } from '../render/enemyModels';
 import { MAT } from '../render/geo';
 import { C } from '../render/Fx';
 import type { RGB } from '../render/Particles';
@@ -49,6 +49,16 @@ export class Enemy {
   cryT = 0;
   stompT = 0;
   summoned = 0;
+  /** Realm-boss ability timers. */
+  abT = 0;
+  ab2T = 0;
+  /** Underground: cannot be targeted, hit or slowed. */
+  hidden = false;
+  sink = 0;
+  /** While above zero, physical hits are blown aside (Storm Roc gale). */
+  ward = 0;
+  /** Seconds of Shield Bearer cover left. */
+  guard = 0;
 
   get aimY() {
     return this.pos.y + (this.def.flying ? 0.2 : this.def.height * 0.55);
@@ -59,7 +69,9 @@ export class Enemy {
 }
 
 const DEATH_COLORS: Record<EnemyId, RGB> = {
-  goblin: [0.6, 0.38, 0.2], skeleton: C.bone, orc: [0.45, 0.2, 0.12], knight: [0.6, 0.65, 0.72], troll: [0.6, 0.48, 0.3], dragon: [0.7, 0.15, 0.1], boss: [0.5, 0.05, 0.05],
+  goblin: [0.6, 0.38, 0.2], skeleton: C.bone, orc: [0.45, 0.2, 0.12], knight: [0.6, 0.65, 0.72], troll: [0.6, 0.48, 0.3], dragon: [0.7, 0.15, 0.1], shaman: [0.3, 0.7, 0.5], bearer: [0.4, 0.55, 0.75], bat: [0.3, 0.22, 0.4], boss: [0.5, 0.05, 0.05],
+  wyrm: [0.75, 0.6, 0.3], treant: [0.35, 0.5, 0.2], giant: [0.6, 0.85, 1.0],
+  titan: [0.65, 0.35, 0.22], lich: C.bone, roc: [0.8, 0.9, 1.0], infernal: [0.9, 0.3, 0.05], herald: [0.5, 0.3, 0.9],
 };
 const DIE_TIME = 0.75;
 const MAX_BARS = 420;
@@ -85,14 +97,15 @@ export class EnemySystem {
   aliveCount = 0;
 
   constructor(private game: Game) {
+    // limbs are too thin to read as shadows from above; skipping them halves the shadow-pass work
+    const casts = (id: EnemyId, k: PartKind) => ENEMIES[id].scale > 0.6 && (k === 'body' || k === 'head' || k === 'wingL' || k === 'wingR');
     for (const id of ENEMY_ORDER) {
       const vis = (this.visuals[id] = enemyVisual(id));
       const cap = ENEMIES[id].cap;
       this.meshes[id] = vis.parts.map((p) => {
         const m = new THREE.InstancedMesh(p.geo, MAT, cap);
         m.count = 0;
-        // limbs are too thin to read as shadows from above; skipping them halves the shadow-pass draws
-        m.castShadow = p.kind === 'body' || p.kind === 'head' || p.kind === 'wingL' || p.kind === 'wingR';
+        m.castShadow = casts(id, p.kind);
         m.frustumCulled = false;
         m.setColorAt(0, _c.set(1, 1, 1));
         this.group.add(m);
@@ -156,7 +169,7 @@ export class EnemySystem {
     e.maxHp = e.hp = Math.round(def.hp * hpMul);
     e.gold = Math.round(def.gold * goldMul);
     e.dist = Math.max(0, dist);
-    e.lateral = (Math.random() * 2 - 1) * (type === 'boss' ? 0.2 : type === 'troll' ? 0.6 : 1.25);
+    e.lateral = (Math.random() * 2 - 1) * (def.boss ? 0.2 : type === 'troll' ? 0.6 : 1.25);
     e.speedJit = 0.94 + Math.random() * 0.12;
     e.phase = Math.random() * 6.28;
     e.slow = e.slowT = e.freeze = e.poisonDps = e.poisonT = e.poisonTick = e.haste = e.stagger = e.flash = 0;
@@ -165,6 +178,11 @@ export class EnemySystem {
     e.cryT = 6;
     e.stompT = 9;
     e.summoned = 0;
+    e.abT = 7;
+    e.ab2T = 4;
+    e.hidden = false;
+    e.sink = e.ward = e.guard = 0;
+    if (!def.boss) e.abT = 1 + Math.random() * 2;
     if (def.flying) {
       e.ax = map.spawn.x;
       e.az = map.spawn.z;
@@ -198,11 +216,13 @@ export class EnemySystem {
 
   /** Applies damage with resistances. Returns the damage actually dealt. */
   hit(e: Enemy, amount: number, type: DamageType, src: Tower | null, quiet = false): number {
-    if (!e.alive) return 0;
+    if (!e.alive || e.hidden) return 0;
+    if (e.ward > 0 && type === 'physical') return 0;
     let mult = e.def.resist[type] ?? 1;
     if (type === 'physical' || type === 'explosive') mult *= 1 - e.def.armor;
     if (e.frostVuln && e.freeze > 0) mult *= 1.25;
-    const dmg = amount * mult;
+    if (e.guard > 0) mult *= 0.65;
+    const dmg = amount * mult * (src ? 1 + src.buffPow : 1);
     e.hp -= dmg;
     if (!quiet) e.flash = 1;
     if (src) src.dealt += dmg;
@@ -221,9 +241,9 @@ export class EnemySystem {
     const g = this.game;
     const s = e.def.scale;
     g.fx.death(e.pos.x, e.aimY, e.pos.z, s, DEATH_COLORS[e.type]);
-    if (e.type === 'boss') {
+    if (e.def.boss) {
       g.fx.explosion(e.pos.x, e.pos.y + 2, e.pos.z, 7);
-      g.fx.ring(e.pos.x, e.pos.y + 0.4, e.pos.z, 1, 16, 1.0, C.red);
+      g.fx.ring(e.pos.x, e.pos.y + 0.4, e.pos.z, 1, 16, 1.0, e.type === 'giant' ? C.ice : e.type === 'treant' ? C.poison : C.red);
       g.audio.play('explosion');
     } else if (e.type === 'dragon') {
       g.fx.burst(true, e.pos.x, e.pos.y, e.pos.z, 20, 7, 0.6, 0.6, 0.05, C.fire, C.ember, 6, 1, 1);
@@ -233,16 +253,18 @@ export class EnemySystem {
   }
 
   slowDown(e: Enemy, amount: number, time: number) {
+    if (e.hidden) return;
     const a = amount * e.def.chill;
     if (a >= e.slow || e.slowT <= 0) e.slow = a;
     e.slowT = Math.max(e.slowT, time);
   }
   freezeFor(e: Enemy, time: number, vuln: boolean) {
-    if (e.type === 'boss') return this.slowDown(e, 0.6, time);
+    if (e.def.boss) return this.slowDown(e, 0.6, time);
     e.freeze = Math.max(e.freeze, time * e.def.chill);
     e.frostVuln = vuln;
   }
   poison(e: Enemy, dps: number, time: number, slow: boolean, src: Tower | null) {
+    if (e.hidden) return;
     if (dps >= e.poisonDps || e.poisonT <= 0) {
       e.poisonDps = dps;
       e.poisonSrc = src;
@@ -272,6 +294,8 @@ export class EnemySystem {
       if (e.freeze > 0) e.freeze -= dt;
       if (e.slowT > 0 && (e.slowT -= dt) <= 0) e.slow = 0;
       if (e.haste > 0) e.haste -= dt;
+      if (e.guard > 0) e.guard -= dt;
+      if (e.def.heal || e.def.guard) this.supportAI(e, dt);
       if (e.stagger > 0) e.stagger -= dt;
       if (e.poisonT > 0) {
         e.poisonT -= dt;
@@ -289,7 +313,8 @@ export class EnemySystem {
 
       let sp = e.def.speed * e.speedJit;
       if (e.def.flying) sp *= this.game.level.flySpeed ?? 1;
-      if (e.freeze > 0 || e.stagger > 0) sp = 0;
+      if (e.hidden) sp = e.def.speed * 3;
+      else if (e.freeze > 0 || e.stagger > 0) sp = 0;
       else {
         sp *= 1 - Math.min(0.8, e.slow + (e.poisonSlow && e.poisonT > 0 ? 0.15 * e.def.chill : 0));
         if (e.haste > 0) sp *= 1.45;
@@ -298,7 +323,13 @@ export class EnemySystem {
       e.phase += e.def.flying ? dt * (e.freeze > 0 ? 1 : 7.5) : sp * dt * e.def.stride;
       this.place(e, time);
 
-      if (e.type === 'boss') this.bossAI(e, dt);
+      if (e.def.boss) {
+        if (e.type === 'boss') this.bossAI(e, dt);
+        else if (e.type === 'wyrm') this.wyrmAI(e, dt);
+        else if (e.type === 'treant') this.treantAI(e, dt);
+        else if (e.type === 'giant') this.giantAI(e, dt);
+        else this.guardianAI(e, dt);
+      }
 
       if (e.remaining <= 0) {
         e.alive = false;
@@ -362,6 +393,227 @@ export class EnemySystem {
     }
   }
 
+  /** Dune Wyrm: dives under the sand (untouchable, fast) and erupts further along with scavengers. */
+  private wyrmAI(e: Enemy, dt: number) {
+    const g = this.game;
+    e.sink += ((e.hidden ? 1 : 0) - e.sink) * Math.min(1, dt * 6);
+    e.abT -= dt;
+    if (e.hidden) {
+      if (Math.random() < dt * 24) g.fx.burst(false, e.pos.x, e.pos.y + 0.3, e.pos.z, 2, 3, 0.7, 0.5, 1.5, C.dust, C.dustD, 5, 1, 2.5, 0.7);
+      if (e.abT > 0) return;
+      e.hidden = false;
+      e.abT = 12;
+      e.stagger = 0.9;
+      g.fx.stomp(e.pos.x, e.pos.y, e.pos.z, 8);
+      g.fx.burst(false, e.pos.x, e.pos.y + 0.5, e.pos.z, 22, 9, 0.9, 0.6, 2.2, C.dust, C.dustD, 14, 0.6, 7, 0.8);
+      g.audio.play('roar');
+      for (let k = 0; k < 3; k++) this.spawn('goblin', e.hpMul, 0.5, e.dist - 2 - k);
+    } else if (e.abT <= 0 && e.remaining > 26) {
+      e.hidden = true;
+      e.abT = 2.8;
+      e.slow = e.slowT = e.freeze = 0;
+      g.fx.burst(false, e.pos.x, e.pos.y + 0.5, e.pos.z, 18, 7, 0.9, 0.6, 2.0, C.dust, C.dustD, 12, 0.6, 6, 0.8);
+      g.audio.play('stomp');
+      if (e.summoned++ === 0) g.hooks.toast('The Dune Wyrm dives beneath the sand. Nothing can hit it until it surfaces', 'bad');
+    }
+  }
+
+  /** Elder Treant: binds nearby towers in vines and mends the troops around it. */
+  private treantAI(e: Enemy, dt: number) {
+    const g = this.game;
+    e.abT -= dt;
+    if (e.abT <= 0) {
+      let any = false;
+      for (const t of g.towers) {
+        if (Math.hypot(t.x - e.pos.x, t.z - e.pos.z) > 13) continue;
+        t.stun = 3.2;
+        t.stunFx = 1;
+        any = true;
+        g.fx.burst(true, t.x, t.y + 1, t.z, 10, 3, 0.7, 0.4, 0.05, C.poison, C.poisonD, -1, 2, 1);
+      }
+      if (any) {
+        e.abT = 13;
+        e.stagger = 0.6;
+        g.fx.ring(e.pos.x, e.pos.y + 0.3, e.pos.z, 1, 13, 0.7, C.poison);
+        g.audio.play('stomp');
+        if (e.summoned++ === 0) g.hooks.toast('Entangle! Vines bind the towers near the Treant', 'bad');
+      } else e.abT = 1.5;
+    }
+    e.ab2T -= dt;
+    if (e.ab2T <= 0) {
+      e.ab2T = 9;
+      for (const o of this.list) {
+        if (!o.alive || o === e || o.pos.distanceToSquared(e.pos) > 14 * 14) continue;
+        o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.1);
+        g.particles.emit(true, o.pos.x, o.aimY, o.pos.z, 0, 2, 0, 0.7, 0.4, 0.05, C.poison, C.poisonD);
+      }
+    }
+  }
+
+  /** Frost Giant: towers near it fire slower, and it freezes the tower that has hurt it most. */
+  private giantAI(e: Enemy, dt: number) {
+    const g = this.game;
+    e.ab2T -= dt;
+    if (e.ab2T <= 0) {
+      e.ab2T = 0.25;
+      for (const t of g.towers) if (Math.hypot(t.x - e.pos.x, t.z - e.pos.z) < 13) t.chill = 0.45;
+    }
+    e.abT -= dt;
+    if (e.abT > 0) return;
+    let best: Tower | null = null;
+    for (const t of g.towers) {
+      if (t.stun > 0 || Math.hypot(t.x - e.pos.x, t.z - e.pos.z) > 24) continue;
+      if (!best || t.dealt > best.dealt) best = t;
+    }
+    if (!best) {
+      e.abT = 1.5;
+      return;
+    }
+    e.abT = 10;
+    e.stagger = 0.5;
+    best.stun = 4.5;
+    best.stunFx = 2;
+    g.fx.bolt(e.pos.x, e.pos.y + e.def.height * 0.8, e.pos.z, best.x, best.y + 2, best.z, 0.16, 0.3);
+    g.fx.frostNova(best.x, best.y + 1.2, best.z, 4);
+    g.fx.ring(e.pos.x, e.pos.y + 0.3, e.pos.z, 1, 9, 0.6, C.ice);
+    g.audio.play('nova');
+    if (e.summoned++ === 0) g.hooks.toast('Glacial Grasp! The Frost Giant freezes your strongest tower', 'bad');
+  }
+
+  /** Shaman heal pulse and Shield Bearer cover. */
+  private supportAI(e: Enemy, dt: number) {
+    if ((e.abT -= dt) > 0) return;
+    const heal = e.def.heal, r2 = heal ? 49 : 36;
+    e.abT = heal ? 3 : 0.4;
+    for (const o of this.list) {
+      if (!o.alive || o === e || o.def.flying || o.pos.distanceToSquared(e.pos) > r2) continue;
+      if (!heal) {
+        if (!o.def.guard) o.guard = 0.6;
+      } else if (o.hp < o.maxHp) {
+        o.hp = Math.min(o.maxHp, o.hp + o.maxHp * (o.def.boss ? heal * 0.2 : heal));
+        this.game.particles.emit(true, o.pos.x, o.aimY, o.pos.z, 0, 2, 0, 0.6, 0.36, 0.05, C.poison, C.poisonD);
+      }
+    }
+    if (heal) this.game.fx.ring(e.pos.x, e.pos.y + 0.3, e.pos.z, 0.5, 7, 0.5, C.poison);
+  }
+
+  /** Stuns towers within r of the boss; returns how many. */
+  private stunNear(e: Enemy, r: number, time: number, look: number): number {
+    let n = 0;
+    for (const t of this.game.towers) {
+      if (Math.hypot(t.x - e.pos.x, t.z - e.pos.z) > r) continue;
+      t.stun = time;
+      t.stunFx = look;
+      n++;
+    }
+    return n;
+  }
+  private rift(kind: EnemyId, n: number, e: Enemy, dist: number, gap: number) {
+    const g = this.game;
+    for (let k = 0; k < n; k++) {
+      const s = this.spawn(kind, e.hpMul * 0.45, 0.5, dist - k * gap);
+      if (s) g.fx.burst(true, s.pos.x, s.pos.y + 1, s.pos.z, 8, 3, 0.5, 0.5, 0.05, C.portal, C.magicD);
+    }
+    g.audio.play('summon');
+  }
+
+  /** Titan, Lich King, Storm Roc, Infernal Lord and Void Herald. */
+  private guardianAI(e: Enemy, dt: number) {
+    const g = this.game, x = e.pos.x, y = e.pos.y, z = e.pos.z;
+    const first = (msg: string) => e.summoned++ === 0 && g.hooks.toast(msg, 'bad');
+    e.abT -= dt;
+    e.ab2T -= dt;
+    switch (e.type) {
+      case 'titan': {
+        if (e.abT > 0) break;
+        // bury the furthest-reaching tower in range that is still firing
+        let best: Tower | null = null;
+        for (const t of g.towers) {
+          if (t.stun > 0 || Math.hypot(t.x - x, t.z - z) > 22) continue;
+          if (!best || t.stats.range > best.stats.range) best = t;
+        }
+        if (!best) { e.abT = 1.5; break; }
+        e.abT = 8;
+        e.stagger = 0.6;
+        best.stun = 6;
+        best.stunFx = 3;
+        g.fx.burst(false, best.x, best.y + 2, best.z, 22, 7, 0.9, 0.7, 2.2, C.stone, C.dustD, 14, 0.6, 5, 0.9);
+        g.fx.ring(best.x, best.y + 0.4, best.z, 0.5, 4, 0.5, C.dust);
+        g.audio.play('stomp');
+        first('Rockslide! A boulder buries one of your towers');
+        break;
+      }
+      case 'lich': {
+        if (e.ab2T <= 0) {
+          // feeds on husks that fell nearby since the last check
+          e.ab2T = 0.5;
+          for (const o of this.list) if (o.dying && o.dieT < 0.5 && o.pos.distanceToSquared(e.pos) < 144) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.004);
+        }
+        if (e.abT > 0) break;
+        e.abT = 13;
+        e.stagger = 0.5;
+        this.rift('skeleton', 3, e, e.dist - 1.5, 1);
+        g.fx.ring(x, y + 0.3, z, 1, 8, 0.7, C.poison);
+        first('The Lich King raises the dead');
+        break;
+      }
+      case 'roc': {
+        if (e.ward > 0) {
+          e.ward -= dt;
+          if (Math.random() < dt * 20) g.fx.burst(true, x, y, z, 2, 9, 0.4, 0.3, 0.05, C.bolt, C.boltD, 0, 2, 0);
+        }
+        if (e.abT <= 0) {
+          e.abT = 10;
+          e.ward = 2.5;
+          g.fx.ring(x, y, z, 1, 10, 0.7, C.bolt);
+          g.audio.play('whoosh');
+          first('Gale! Arrows are blown aside while the storm rages');
+        }
+        const frac = e.hp / e.maxHp;
+        if ((e.summoned < 10 && frac < 0.66) || (e.summoned < 20 && frac < 0.33)) {
+          e.summoned += 10;
+          for (let k = 0; k < 2; k++) this.spawn('dragon', e.hpMul * 0.6, 0.5, Math.max(0, e.dist - 6 - k * 4));
+          g.audio.play('roar');
+          g.hooks.toast('The Storm Roc calls wyverns to its side', 'bad');
+        }
+        break;
+      }
+      case 'infernal': {
+        if (e.ab2T <= 0) {
+          e.ab2T = 0.5;
+          for (const o of this.list) if (o.alive && o !== e && o.pos.distanceToSquared(e.pos) < 144) o.haste = 0.8;
+          g.fx.burst(true, x, y + 0.4, z, 3, 4, 0.6, 0.5, 0.05, C.fire, C.ember, -2, 1, 1);
+        }
+        if (e.abT > 0) break;
+        if (!this.stunNear(e, 11, 2.6, 0)) { e.abT = 1.5; break; }
+        e.abT = 12;
+        e.stagger = 0.6;
+        g.fx.explosion(x, y + 1, z, 6);
+        g.fx.stomp(x, y, z, 11);
+        g.audio.play('explosion');
+        first('Eruption! Towers near the Infernal Lord are stunned');
+        break;
+      }
+      default: {
+        const frac = e.hp / e.maxHp;
+        if ((e.summoned < 10 && frac < 0.66) || (e.summoned < 20 && frac < 0.33)) {
+          e.summoned += 10;
+          g.fx.burst(true, x, y + 2, z, 24, 8, 0.6, 0.6, 0.05, C.portal, C.magicD, 0, 2, 0);
+          e.dist += Math.min(10, Math.max(0, e.remaining - 12));
+          g.audio.play('whoosh');
+          g.hooks.toast('The Void Herald steps through space', 'bad');
+        }
+        if (e.abT > 0 || e.remaining < 30) break;
+        e.abT = 14;
+        e.stagger = 0.5;
+        this.rift(e.summoned % 2 ? 'knight' : 'orc', 2, e, e.dist + 11, 1.2);
+        g.fx.ring(x, y + 0.3, z, 1, 8, 0.7, C.portal);
+        e.summoned++;
+        if (e.summoned % 10 === 1) g.hooks.toast('A rift opens ahead of the Void Herald', 'bad');
+      }
+    }
+  }
+
   /** Writes all instance transforms. Called once per rendered frame. */
   render(time: number, selected: Enemy | null) {
     for (const id of ENEMY_ORDER) this.counts[id] = 0;
@@ -376,7 +628,7 @@ export class EnemySystem {
       if (e.def.flying) {
         rz = Math.sin(time * 0.9 + e.id) * 0.12;
         y += sn * 0.25;
-      } else y += Math.abs(sn) * 0.07 * sc;
+      } else y += Math.abs(sn) * 0.07 * sc - e.sink * (e.def.height + 0.8);
       if (e.dying) {
         const k = e.dieT / DIE_TIME, ek = 1 - (1 - k) * (1 - k);
         if (e.def.flying) {
@@ -398,6 +650,7 @@ export class EnemySystem {
       else if (e.slow > 0) { r = 0.72; gg = 0.9; b = 1.3; }
       if (e.poisonT > 0) { r *= 0.75; gg *= 1.3; b *= 0.6; }
       if (e.haste > 0) { r *= 1.5; gg *= 0.8; b *= 0.7; }
+      if (e.guard > 0) { r *= 1.05; gg *= 1.15; b *= 1.45; }
       const f = e.flash * 3;
       _c.setRGB(r + f, gg + f, b + f);
 
@@ -423,7 +676,7 @@ export class EnemySystem {
         meshes[k].setColorAt(idx, _c);
       }
 
-      if (e.alive) {
+      if (e.alive && !e.hidden) {
         if ((e.hp < e.maxHp || e === selected || e.def.scale > 1.2) && bars < MAX_BARS) {
           bp[bars * 3] = e.pos.x;
           bp[bars * 3 + 1] = e.topY;
@@ -472,7 +725,7 @@ export class EnemySystem {
   pick(ray: THREE.Ray): Enemy | null {
     let best: Enemy | null = null, bd = 1e9;
     for (const e of this.list) {
-      if (!e.alive) continue;
+      if (!e.alive || e.hidden) continue;
       _v.set(e.pos.x, e.aimY, e.pos.z);
       const r = Math.max(1.1, e.def.radius * 1.3 + (e.def.flying ? 0.8 : e.def.height * 0.3));
       const d2 = ray.distanceSqToPoint(_v);

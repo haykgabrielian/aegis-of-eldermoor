@@ -46,6 +46,13 @@ export class AudioEngine {
   private ambGain: GainNode | null = null;
   private ambFilter: BiquadFilterNode | null = null;
 
+  /** Silences everything while the tab is hidden, and brings it back afterwards. */
+  hush(on: boolean) {
+    if (!this.ctx) return;
+    if (on) void this.ctx.suspend();
+    else if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
   /** Must be called from a user gesture. */
   unlock() {
     if (this.ctx) {

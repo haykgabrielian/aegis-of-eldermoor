@@ -11,7 +11,7 @@ import { TowerBatch } from '../render/TowerBatch';
 const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
 import { AudioEngine } from '../audio/AudioEngine';
 import { LEVELS, LevelDef, TOTAL_WAVES } from '../config/levels';
-import { WAVES, WaveDef, waveHpMul, waveGoldMul, waveClearBonus } from '../config/waves';
+import { WaveDef, waveFor, waveHpMul, waveGoldMul, waveClearBonus } from '../config/waves';
 import { TOWERS, TowerId, TOWER_ORDER, DamageType, Priority, PRIORITIES } from '../config/towers';
 import type { EnemyId } from '../config/enemies';
 import { LevelMap, Pad, WATER_Y } from './LevelMap';
@@ -31,6 +31,8 @@ export interface Settings {
   cinematic: boolean;
   dmgNumbers: boolean;
   adaptive?: boolean;
+  /** Show the frame-rate readout. */
+  fps?: boolean;
 }
 
 export interface UIHooks {
@@ -230,6 +232,29 @@ export class Game {
     this.spawnQ.length = 0;
   }
 
+  /**
+   * Low cinematic shots near the map edge can put the camera inside a peak or behind a ridge.
+   * Swing the shot around its target, then raise it, until the camera is over the map and has a clear
+   * line to what it is looking at.
+   */
+  private clearShot(v: View): View {
+    const map = this.map;
+    const ok = (yaw: number, pitch: number) => {
+      const cp = Math.cos(pitch), cy = 2.5 + Math.sin(pitch) * v.dist;
+      const cx = v.x + Math.sin(yaw) * cp * v.dist, cz = v.z + Math.cos(yaw) * cp * v.dist;
+      if (Math.abs(cx) > 118 || Math.abs(cz) > 118) return false;
+      for (let i = 0; i <= 6; i++) {
+        const t = i / 8;
+        if (cy + (2.5 - cy) * t < map.heightAt(cx + (v.x - cx) * t, cz + (v.z - cz) * t) + 1.5) return false;
+      }
+      return true;
+    };
+    for (const up of [0, 0.2, 0.4])
+      for (const d of [0, -0.5, 0.5, -1, 1, -1.6, 1.6, -2.3, 2.3, 3.14])
+        if (ok(v.yaw + d, v.pitch + up)) return d || up ? { ...v, yaw: v.yaw + d, pitch: v.pitch + up } : v;
+    return { ...v, pitch: 1 };
+  }
+
   homeView(): View {
     return { x: 0, z: 2, yaw: this.level.camYaw, pitch: 0.92, dist: 104 };
   }
@@ -285,12 +310,12 @@ export class Game {
     const m = this.map, s = m.spawn, c = m.castle;
     const mid = new THREE.Vector3();
     m.pathPos(m.length * 0.5, 0, mid);
-    this.cam.setView({ x: s.x, z: s.z, yaw: s.yaw + Math.PI + 0.5, pitch: 0.34, dist: 30 }, true);
+    this.cam.setView(this.clearShot({ x: s.x, z: s.z, yaw: s.yaw + Math.PI + 0.5, pitch: 0.34, dist: 30 }), true);
     this.audio.play('whoosh');
     this.cam.play(
       [
-        { view: { x: mid.x, z: mid.z, yaw: this.level.camYaw + 0.9, pitch: 0.55, dist: 58 }, dur: 2.3 },
-        { view: { x: c.x, z: c.z, yaw: c.yaw + 0.55, pitch: 0.36, dist: 36 }, dur: 2.2, hold: 0.5 },
+        { view: this.clearShot({ x: mid.x, z: mid.z, yaw: this.level.camYaw + 0.9, pitch: 0.55, dist: 58 }), dur: 2.3 },
+        { view: this.clearShot({ x: c.x, z: c.z, yaw: c.yaw + 0.55, pitch: 0.36, dist: 36 }), dur: 2.2, hold: 0.5 },
         { view: this.homeView(), dur: 2.0 },
       ],
       () => {
@@ -304,10 +329,10 @@ export class Game {
   }
 
   get nextWave(): WaveDef | null {
-    return this.wave < TOTAL_WAVES ? WAVES[this.wave] : null;
+    return this.wave < TOTAL_WAVES ? waveFor(this.level, this.wave) : null;
   }
   get currentWave(): WaveDef | null {
-    return this.wave > 0 ? WAVES[this.wave - 1] : null;
+    return this.wave > 0 ? waveFor(this.level, this.wave - 1) : null;
   }
   get enemiesLeft() {
     return this.enemies.aliveCount + this.spawnQ.length;
@@ -315,7 +340,7 @@ export class Game {
 
   startWave() {
     if (this.phase !== 'prep' || this.paused) return;
-    const w = this.wave, def = WAVES[w];
+    const w = this.wave, def = waveFor(this.level, w);
     this.wave++;
     this.phase = 'wave';
     this.waveT = 0;
@@ -328,10 +353,11 @@ export class Game {
     this.audio.setMusic(boss ? 'boss' : 'battle');
     this.hooks.banner(`Wave ${this.wave}`, def.name, boss ? 'boss' : 'wave');
     if (def.hint) this.hooks.toast(def.hint, 'info');
-    if (this.settings.cinematic && (def.special || w === 0)) {
+    // the camera only leaves the player's hands for a boss: wave 10 and the final wave
+    if (this.settings.cinematic && boss) {
       const s = this.map.spawn, back = { ...this.cam.goal };
       this.cam.play([
-        { view: { x: s.x, z: s.z, yaw: s.yaw + Math.PI - 0.6, pitch: 0.42, dist: 34 }, dur: 1.3, hold: 1.5 },
+        { view: this.clearShot({ x: s.x, z: s.z, yaw: s.yaw + Math.PI - 0.6, pitch: 0.42, dist: 34 }), dur: 1.3, hold: 1.5 },
         { view: back, dur: 1.2 },
       ]);
     }
@@ -668,7 +694,7 @@ export class Game {
         q.shift();
         const p = this.env.portalPos;
         this.fx.burst(true, p.x, e.def.flying ? p.y + 1 : p.y - 1.2, p.z, 8, 4, 0.5, 0.7, 0.05, C.portal, C.magicD);
-        if (e.type === 'boss') {
+        if (e.def.boss) {
           this.audio.play('roar');
           this.fx.stomp(e.pos.x, e.pos.y, e.pos.z, 9);
         }

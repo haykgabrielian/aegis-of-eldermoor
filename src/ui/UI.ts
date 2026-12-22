@@ -5,13 +5,25 @@ import { TOWERS, TOWER_ORDER, TowerId, PRIORITIES, DMG_COLORS, DamageType, Tower
 import { ENEMIES, EnemyId } from '../config/enemies';
 import { LEVELS, TOTAL_WAVES } from '../config/levels';
 import { WAVES } from '../config/waves';
-import { renderTowerLevels, type Icons } from '../render/icons';
+import { renderTowerLevels, renderCitadels, type Icons } from '../render/icons';
 import { ENEMY_ORDER } from '../config/enemies';
 import { I } from './svg';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const TYPE_LABEL: Record<DamageType, string> = { physical: 'Physical', explosive: 'Explosive', frost: 'Frost', magic: 'Arcane', poison: 'Poison', lightning: 'Lightning' };
 const ROMAN = ['I', 'II', 'III'];
+
+/** Name and one-line description of each realm's citadel, shown on the About screen. */
+const CITADELS: Record<string, [string, string]> = {
+  desert: ['The Domed Citadel', 'Sandstone walls under teal onion domes, each tipped with a gold spire.'],
+  jungle: ['The Stepped Temple', 'Mossy stone crowned with stepped tiers and gold idols, vines trailing down the walls.'],
+  mountain: ['The Snowbound Keep', 'Grey stone under steep slate spires, with snow on every cap and wall.'],
+  canyon: ['The Adobe Fort', 'Red clay towers with flat tops, timber beams and cloth canopies against the sun.'],
+  graveyard: ['The Gothic Hold', 'Needle spires ringed with pinnacles, heavy buttresses and windows that glow green.'],
+  sky: ['The Sky Palace', 'White cones tipped in gold, with a crystal floating above every tower.'],
+  volcano: ['The Obsidian Fortress', 'Crowns of black horns around burning embers, with lava running down the keep.'],
+  void: ['The Crystal Citadel', 'Great glowing crystals stand where roofs should be, with shards adrift around the keep.'],
+};
 
 export class UI {
   private last: Record<string, unknown> = {};
@@ -42,12 +54,21 @@ export class UI {
     this.onPhase();
   }
 
+  /** Draws the portraits the match screens need. Called in idle time after the menu is up. */
+  warmIcons() {
+    for (const img of this.root.querySelectorAll<HTMLImageElement>('img[data-ic]')) {
+      img.src = this.icons.towers[img.dataset.ic as TowerId];
+      img.removeAttribute('data-ic');
+    }
+    void this.icons.enemies;
+  }
+
   // -------------------------------------------------------------- template
   private template(): string {
     const towerBtns = TOWER_ORDER.map((id) => {
       const d = TOWERS[id];
       return `<button class="tw" data-tower="${id}" style="--tc:${d.color}">
-        <span class="key">${d.hotkey}</span><img src="${this.icons.towers[id]}" alt="" draggable="false"/>
+        <span class="key">${d.hotkey}</span><img data-ic="${id}" alt="" draggable="false"/>
         <span class="nm">${d.name.replace(' Tower', '')}</span><span class="cost">${I.coin}<b>${d.levels[0].cost}</b></span></button>`;
     }).join('');
     const pips = Array.from({ length: TOTAL_WAVES }, (_, i) => `<i class="${WAVES[i].special ? 'sp' : ''}" title="Wave ${i + 1}: ${WAVES[i].name}"></i>`).join('');
@@ -61,12 +82,12 @@ export class UI {
     <nav>
       <button class="mbtn primary" data-act="play">${I.sword}<span>Play</span></button>
       <button class="mbtn" data-act="levels">${I.flag}<span>Select Realm</span></button>
-      <button class="mbtn" data-act="about">${I.scroll}<span>About</span></button>
+      <button class="mbtn" data-act="about">${I.book}<span>About</span></button>
       <button class="mbtn" data-act="settings">${I.gear}<span>Settings</span></button>
       <button class="mbtn" data-act="credits">${I.scroll}<span>Credits</span></button>
     </nav>
   </div>
-  <div class="menu-foot"><button class="round" data-act="mute-sfx" title="Sound effects">${I.speaker}</button><button class="round" data-act="mute-music" title="Music">${I.note}</button></div>
+  <div class="menu-foot"><button class="round" data-act="mute-sfx" title="Sound effects" aria-label="Sound effects">${I.speaker}</button><button class="round" data-act="mute-music" title="Music" aria-label="Music">${I.note}</button></div>
 </section>
 
 <section id="levels" class="screen hidden">
@@ -134,7 +155,9 @@ export class UI {
     });
     this.root.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
-      (document.activeElement as HTMLElement | null)?.blur?.();
+      // a mouse click drops focus so Space keeps meaning "call the wave"; a keyboard activation keeps it
+      this.keyClick = e.detail === 0;
+      if (!this.keyClick) (document.activeElement as HTMLElement | null)?.blur?.();
       if (!el) return;
       this.sfx();
       this.action(el.dataset.act!, el);
@@ -176,9 +199,16 @@ export class UI {
   private key(e: KeyboardEvent) {
     const g = this.game;
     if (e.repeat || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+    // keyboard users: Enter or Space on a focused map territory picks it, as a click would
+    const act = document.activeElement;
+    if ((e.code === 'Enter' || e.code === 'Space') && act instanceof SVGElement && act.dataset.act) {
+      e.preventDefault();
+      act.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return;
+    }
     if (e.code === 'Escape') {
       if (this.modal) return this.closeModal();
-      if (this.screen === 'levels') return this.show('menu');
+      if (this.screen === 'levels' || this.screen === 'about') return this.show('menu');
       if (this.screen !== 'game') return;
       if (g.placing) return g.setPlacing(null);
       if (g.selectedTower || g.selectedEnemy) return g.selectTower(null);
@@ -221,7 +251,14 @@ export class UI {
       case 'about': this.renderAbout('enemies'); this.show('about'); break;
       case 'about-tab': this.renderAbout(el.dataset.tab as 'enemies' | 'towers' | 'realms'); break;
       case 'level': try { localStorage.setItem('aegis.last', LEVELS[+el.dataset.i!].id); } catch { /* storage unavailable */ } this.launch(+el.dataset.i!); break;
-      case 'map-pick': this.mapSel = +el.dataset.i!; this.renderLevels(); break;
+      case 'map-pick': {
+        // the map is redrawn on a pick, so put keyboard focus back on the same territory
+        const hadFocus = this.keyClick;
+        this.mapSel = +el.dataset.i!;
+        this.renderLevels();
+        if (hadFocus) document.querySelector<SVGElement>(`#worldmap .terr[data-i="${this.mapSel}"]`)?.focus();
+        break;
+      }
       case 'settings': this.openSettings(); break;
       case 'credits': this.openCredits(); break;
       case 'help': this.openHelp(); break;
@@ -243,7 +280,7 @@ export class UI {
       case 'focus': g.focusSelection(); break;
       case 'shadows': s.shadows = el.dataset.v as never; g.applySettings(); this.openSettings(); break;
       case 'toggle': {
-        const k = el.dataset.k as 'bloom' | 'cinematic' | 'dmgNumbers' | 'adaptive';
+        const k = el.dataset.k as 'bloom' | 'cinematic' | 'dmgNumbers' | 'adaptive' | 'fps';
         s[k] = k === 'adaptive' ? s.adaptive === false : !s[k];
         g.applySettings();
         this.openSettings();
@@ -256,6 +293,8 @@ export class UI {
     const s = this.game.settings;
     $('[data-act="mute-sfx"]').classList.toggle('off', s.sfx === 0);
     $('[data-act="mute-music"]').classList.toggle('off', s.music === 0);
+    $('[data-act="mute-sfx"]').setAttribute('aria-pressed', String(s.sfx > 0));
+    $('[data-act="mute-music"]').setAttribute('aria-pressed', String(s.music > 0));
   }
 
   // ----------------------------------------------------------- transitions
@@ -277,7 +316,8 @@ export class UI {
     }, 520);
   }
 
-  private launch(index: number) {
+  /** Fades to the match screen and starts a realm. */
+  launch(index: number) {
     this.game.audio.unlock();
     this.fade(() => {
       this.clearFloaters();
@@ -297,6 +337,9 @@ export class UI {
   private mapSel = -1;
 
   /** World map: every realm is a territory of one continent; winning a realm reclaims it. */
+  private keyClick = false;
+  private citadelPics: Record<string, string> | null = null;
+
   private renderLevels() {
     const g = this.game;
     const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
@@ -433,7 +476,7 @@ export class UI {
       const p = l.palette, own = !!g.progress[l.id], known = own || i === next, [x, y] = SEEDS[i];
       const fill = own ? hex(p.grassA) : dim(p.grassA);
       const stars = g.progress[l.id] ?? 0, cls = `${own ? 'own' : ''} ${i === sel ? 'sel' : ''}`;
-      land.push(`<g class="terr ${cls}" data-act="map-pick" data-i="${i}" role="button" aria-label="${l.name}, ${l.difficulty}${own ? ', reclaimed' : ''}">
+      land.push(`<g class="terr ${cls}" data-act="map-pick" data-i="${i}" role="button" tabindex="0" aria-label="${l.name}, ${l.difficulty}${own ? ', reclaimed' : ''}">
         <polygon class="land" points="${pts(cells[i])}" fill="${fill}"/><polygon class="relief" points="${pts(cells[i])}"/><g class="art">${scenery(l, i)}</g></g>`);
       // unclaimed land lies under drifting mist
       if (!own) mist.push(`<clipPath id="wm-c${i}"><polygon points="${pts(cells[i])}"/></clipPath>
@@ -497,15 +540,17 @@ export class UI {
       `<div class="ab-stat"><span>${label}</span><i><b class="${cls}" style="width:${Math.max(4, Math.min(100, (v / max) * 100)).toFixed(0)}%"></b></i><em>${text}</em></div>`;
     let html = '';
     if (tab === 'enemies') {
-      const maxLog = Math.log(ENEMIES.boss.hp);
+      const maxLog = Math.log(Math.max(...ENEMY_ORDER.map((id) => ENEMIES[id].hp)));
       html = ENEMY_ORDER.map((id) => {
         const e = ENEMIES[id];
+        const home = LEVELS.find((l) => l.finale?.boss === id);
+        const tag = e.boss ? `<span class="tag boss">${home ? 'Guardian' : 'Boss'}</span>` : '';
         const res = Object.entries(e.resist)
           .map(([k, v]) => { const pct = Math.round(((v ?? 1) - 1) * 100); return `<span class="chip ${pct < 0 ? 'good' : 'bad'}">${DT[k]} ${pct > 0 ? '+' : '−'}${Math.abs(pct)}%</span>`; })
           .join('');
-        return `<article class="ab-card ${id === 'boss' ? 'boss' : ''}">
-          <div class="ab-pic"><img src="${this.icons.enemies[id]}" alt="${e.name}"/>${e.flying ? '<span class="tag">Flying</span>' : ''}${id === 'boss' ? '<span class="tag boss">Boss</span>' : ''}</div>
-          <div class="ab-text"><h4>${e.name}</h4><p>${e.desc}</p>
+        return `<article class="ab-card ${e.boss ? 'boss' : ''}">
+          <div class="ab-pic"><img src="${this.icons.enemies[id]}" alt="${e.name}"/>${e.flying ? '<span class="tag">Flying</span>' : ''}${tag}</div>
+          <div class="ab-text">${e.boss ? `<small>${home ? 'Guardian of ' + home.name + ' · final wave' : 'Leads wave 10 in every realm'}</small>` : ''}<h4>${e.name}</h4><p>${e.desc}</p>
             ${bar('Health', Math.log(e.hp), maxLog, e.hp.toLocaleString(), 'hp')}
             ${bar('Speed', e.speed, 4.5, e.speed.toFixed(1), 'spd')}
             ${bar('Armor', e.armor, 0.7, Math.round(e.armor * 100) + '%', 'arm')}
@@ -520,17 +565,19 @@ export class UI {
       html = TOWER_ORDER.map((id) => {
         const d = TOWERS[id];
         const rows = d.levels
-          .map((l, i) => `<tr><td><i>${ROMAN[i]}</i></td><td>${I.coin}${l.cost}</td><td>${l.damage}</td><td>${l.range}</td><td>${(1 / l.cooldown).toFixed(2)}/s</td><td class="note">${l.note}</td></tr>`)
+          .map((l, i) => `<tr><td><i>${ROMAN[i]}</i></td><td>${I.coin}${l.cost}</td><td>${l.haste ? '+' + Math.round(l.haste * 100) + '%' : l.damage}</td><td>${l.range}</td><td>${this.rate(l)}</td><td class="note">${l.note}</td></tr>`)
           .join('');
         return `<article class="ab-card wide" style="--tc:${d.color}">
           <div class="ab-levels">${pics[id].map((u, i) => `<figure><img src="${u}" alt="${d.name} level ${ROMAN[i]}"/><figcaption>Level ${ROMAN[i]}</figcaption></figure>`).join('')}</div>
           <div class="ab-text"><h4>${d.name} <small>${d.role}</small></h4><p>${d.desc}</p>
-            <div class="chips"><span class="chip" style="color:${d.color}">${DT[d.damageType]} damage</span>${d.hitsGround ? '<span class="chip">Hits ground</span>' : ''}${d.hitsAir ? '<span class="chip">Hits air</span>' : '<span class="chip bad">Cannot hit air</span>'}<span class="chip">Hotkey ${d.hotkey}</span></div>
+            <div class="chips">${d.support ? `<span class="chip" style="color:${d.color}">Support</span><span class="chip">Does not attack</span>` : `<span class="chip" style="color:${d.color}">${DT[d.damageType]} damage</span>${d.hitsGround ? '<span class="chip">Hits ground</span>' : ''}${d.hitsAir ? '<span class="chip">Hits air</span>' : '<span class="chip bad">Cannot hit air</span>'}`}<span class="chip">Hotkey ${d.hotkey}</span></div>
             <table class="ab-table"><thead><tr><th></th><th>Cost</th><th>Damage</th><th>Range</th><th>Attacks</th><th>Upgrade</th></tr></thead><tbody>${rows}</tbody></table></div></article>`;
       }).join('');
     } else {
+      if (!this.citadelPics) this.citadelPics = renderCitadels();
+      const pics = this.citadelPics;
       html = LEVELS.map((l, i) => {
-        const p = l.palette, own = g.progress[l.id] ?? 0;
+        const p = l.palette, own = g.progress[l.id] ?? 0, cit = CITADELS[l.biome];
         return `<article class="ab-card realm">
           <div class="ab-art" style="background:linear-gradient(180deg,${hex(p.skyTop)} 0%,${hex(p.skyHorizon)} 56%,${hex(p.grassB)} 56%,${hex(p.grassA)} 100%)">
             <svg viewBox="0 0 200 110" preserveAspectRatio="none"><path d="M0 62 L28 38 L52 58 L84 26 L118 60 L150 34 L176 56 L200 42 L200 62Z" fill="${hex(p.rock)}" opacity=".8"/>
@@ -539,6 +586,8 @@ export class UI {
             <span class="num">${i + 1}</span><span class="diff d-${l.difficulty.toLowerCase()}">${l.difficulty}</span></div>
           <div class="ab-text"><small>${l.subtitle}</small><h4>${l.name}</h4><p>${l.desc}</p>
             <div class="ab-mini"><span>${I.coin}<b>${l.startGold}</b> starting gold</span><span>${I.flag}<b>${TOTAL_WAVES}</b> waves</span><span>${I.heart}<b>${l.lives}</b> lives</span></div>
+            <div class="ab-mini"><span>${I.skull}Guardian: <b>${ENEMIES[l.finale?.boss ?? 'boss'].name}</b></span></div>
+            <div class="ab-cit"><img src="${pics[l.id]}" alt="${cit[0]}"/><div><small>Citadel</small><b>${cit[0]}</b><p>${cit[1]}</p></div></div>
             <div class="stars">${[1, 2, 3].map((n) => `<span class="${n <= own ? 'on' : ''}">${I.star}</span>`).join('')}<em>${own ? 'Reclaimed' : 'Not yet reclaimed'}</em></div></div></article>`;
       }).join('');
     }
@@ -588,7 +637,7 @@ export class UI {
     btn.disabled = g.phase !== 'prep';
     btn.classList.toggle('hidden', !prep);
     $('#wp-progress').classList.toggle('hidden', prep);
-    $('#b-wave-lbl').textContent = g.wave === 0 ? 'Begin the Siege' : def.special === 'final' ? 'Face the Final Wave' : 'Call the Wave';
+    $('#b-wave-lbl').textContent = g.wave === 0 ? 'Begin the Siege' : def.special === 'final' ? 'The Final Wave' : 'Call the Wave';
     document.querySelectorAll('#pips i').forEach((el, i) => {
       el.classList.toggle('done', i < (prep ? g.wave : g.wave - 1));
       el.classList.toggle('cur', i === n - 1);
@@ -646,8 +695,13 @@ export class UI {
     const g = this.game;
     // boss bar
     let boss = null;
-    for (const e of g.enemies.list) if (e.alive && e.type === 'boss') boss = e;
-    this.set('#bossbar', 'boss', !!boss, (el) => el.classList.toggle('hidden', !boss));
+    for (const e of g.enemies.list) if (e.alive && e.def.boss) boss = e;
+    this.set('#bossbar', 'boss', boss ? boss.def.name : '', (el) => {
+      el.classList.toggle('hidden', !boss);
+      if (boss) $('#bb-name').textContent = boss.def.name;
+    });
+    const away = !!boss && boss.hidden;
+    this.set('#bossbar', 'bossAway', away, (el) => el.classList.toggle('away', away));
     if (boss) $('#bb-fill').style.width = (boss.hp / boss.maxHp) * 100 + '%';
     // live selection values
     const t = g.selectedTower, e = g.selectedEnemy;
@@ -669,10 +723,14 @@ export class UI {
     return `<div class="sr"><span>${label}</span><b>${a}${b && b !== a ? `<em> → ${b}</em>` : ''}</b></div>`;
   }
   private rate(l: TowerLevel) {
-    return (1 / l.cooldown).toFixed(2) + '/s';
+    return l.haste ? '—' : (1 / l.cooldown).toFixed(2) + '/s';
+  }
+  private dmg(l: TowerLevel) {
+    return l.haste ? `+${Math.round(l.haste * 100)}% rate${l.power ? `, +${Math.round(l.power * 100)}% dmg` : ''}` : `${l.damage}${l.dot ? ` + ${l.dot}/s` : ''}`;
   }
   private targets(id: TowerId) {
     const d = TOWERS[id];
+    if (d.support) return 'Your towers';
     return d.hitsAir && d.hitsGround ? 'Ground & Air' : 'Ground only';
   }
 
@@ -681,7 +739,7 @@ export class UI {
     const tip = $('#tip');
     tip.innerHTML = `<div class="tip-h"><img src="${this.icons.towers[id]}" alt=""/><div><h4>${d.name}</h4><small style="color:${d.color}">${d.role}</small></div><span class="cost">${I.coin}<b>${l.cost}</b></span></div>
       <p>${d.desc}</p>
-      <div class="stats">${this.statRow('Damage', `${l.damage}${l.dot ? ` + ${l.dot}/s` : ''}`)}${this.statRow('Range', String(l.range))}${this.statRow('Attack rate', this.rate(l))}${this.statRow('Type', TYPE_LABEL[d.damageType])}${this.statRow('Targets', this.targets(id))}</div>
+      <div class="stats">${this.statRow(d.support ? 'Bonus' : 'Damage', this.dmg(l))}${this.statRow('Range', String(l.range))}${d.support ? '' : this.statRow('Attack rate', this.rate(l)) + this.statRow('Type', TYPE_LABEL[d.damageType])}${this.statRow('Targets', this.targets(id))}</div>
       <div class="ups">${d.levels.map((x, i) => `<div><i>${ROMAN[i]}</i><span>${x.note}</span>${i ? `<b>${I.coin}${x.cost}</b>` : ''}</div>`).join('')}</div>`;
     tip.classList.remove('hidden');
     const r = anchor.getBoundingClientRect(), w = tip.offsetWidth;
@@ -709,15 +767,15 @@ export class UI {
 
   private towerPanel(t: Tower): string {
     const d = t.def, s = t.stats, n = t.next;
-    const dmg = (l: TowerLevel) => `${l.damage}${l.dot ? ` + ${l.dot}/s` : ''}`;
+    const dmg = (l: TowerLevel) => this.dmg(l);
     const extra = s.chains ? this.statRow('Chain targets', String(s.chains), n?.chains ? String(n.chains) : undefined)
       : s.slow ? this.statRow('Slow', Math.round(s.slow * 100) + '%', n?.slow ? Math.round(n.slow * 100) + '%' : undefined)
       : s.splash ? this.statRow('Blast radius', String(s.splash), n?.splash ? String(n.splash) : undefined) : '';
     return `<div class="sp-h"><img src="${this.icons.towers[t.id]}" alt=""/><div><h4>${d.name}</h4><small style="color:${d.color}">Level ${ROMAN[t.level - 1]} · ${d.role}</small></div>
         <div class="lvl">${[1, 2, 3].map((i) => `<i class="${i <= t.level ? 'on' : ''}"></i>`).join('')}</div></div>
-      <div class="stats">${this.statRow('Damage', dmg(s), n ? dmg(n) : undefined)}${this.statRow('Range', String(s.range), n ? String(n.range) : undefined)}${this.statRow('Attack rate', this.rate(s), n ? this.rate(n) : undefined)}${extra}${this.statRow('Targets', this.targets(t.id))}</div>
+      <div class="stats">${this.statRow(d.support ? 'Bonus' : 'Damage', dmg(s), n ? dmg(n) : undefined)}${this.statRow('Range', String(s.range), n ? String(n.range) : undefined)}${d.support ? '' : this.statRow('Attack rate', this.rate(s), n ? this.rate(n) : undefined)}${extra}${this.statRow('Targets', this.targets(t.id))}</div>
       <p class="note">${s.note}</p>
-      <div class="prio"><span>Target</span>${PRIORITIES.map((p) => `<button data-act="prio" data-p="${p.id}" class="${t.priority === p.id ? 'on' : ''}" title="${p.tip}">${p.label}</button>`).join('')}</div>
+      <div class="prio${d.support ? ' hidden' : ''}"><span>Target</span>${PRIORITIES.map((p) => `<button data-act="prio" data-p="${p.id}" class="${t.priority === p.id ? 'on' : ''}" title="${p.tip}">${p.label}</button>`).join('')}</div>
       <div class="sp-btns">
         ${n ? `<button class="gbtn up" data-act="upgrade" title="${n.note}">${I.up}<span>Upgrade</span><b>${I.coin}${n.cost}</b><kbd>U</kbd></button>` : `<div class="maxed">${I.star} Max level</div>`}
         <button class="gbtn sell" data-act="sell" title="Sell for 70% of what you spent (X)">${I.coin}<span>Sell</span><b>+${t.sellValue}</b></button>
@@ -858,16 +916,17 @@ export class UI {
     if (this.modal === 'pause') this.returnToPause = true;
     const slider = (k: 'master' | 'sfx' | 'music', label: string, icon: string) =>
       `<label class="sl">${icon}<span>${label}</span><input type="range" min="0" max="100" value="${Math.round(s[k] * 100)}" data-k="${k}"/><b>${Math.round(s[k] * 100)}</b></label>`;
-    const tog = (k: 'bloom' | 'cinematic' | 'dmgNumbers' | 'adaptive', label: string, sub: string) =>
+    const tog = (k: 'bloom' | 'cinematic' | 'dmgNumbers' | 'adaptive' | 'fps', label: string, sub: string) =>
       `<button class="tog ${(k === 'adaptive' ? s.adaptive !== false : s[k]) ? 'on' : ''}" data-act="toggle" data-k="${k}"><div><span>${label}</span><small>${sub}</small></div><i></i></button>`;
     this.openModal('settings', `<h3>Settings</h3>
-      <h5>Audio</h5>${slider('master', 'Master', I.speaker)}${slider('sfx', 'Effects', I.sword)}${slider('music', 'Music', I.note)}
+      <h5>Audio</h5>${slider('master', 'Master', I.speaker)}${slider('sfx', 'Effects', I.spark)}${slider('music', 'Music', I.note)}
       <h5>Graphics</h5>
       <div class="seg"><span>Shadows</span>${(['off', 'low', 'high'] as const).map((v) => `<button data-act="shadows" data-v="${v}" class="${s.shadows === v ? 'on' : ''}">${v === 'low' ? 'Standard' : v === 'off' ? 'Off' : 'High'}</button>`).join('')}</div>
       ${tog('bloom', 'Bloom glow', 'Soft glow on magic, fire and lightning')}
       ${tog('adaptive', 'Adaptive resolution', 'Lowers render resolution when the frame rate drops')}
+      ${tog('fps', 'Frame-rate counter', 'Shows frames per second in the corner')}
       <h5>Gameplay</h5>
-      ${tog('cinematic', 'Cinematic wave camera', 'Sweep to the portal on special waves')}
+      ${tog('cinematic', 'Cinematic wave camera', 'Sweep to the portal when a boss arrives')}
       ${tog('dmgNumbers', 'Damage numbers', 'Floating numbers on every hit')}
       <button class="mbtn small" data-act="close"><span>Done</span></button>`);
     document.querySelectorAll<HTMLInputElement>('#modal-card input[type=range]').forEach((inp) => {

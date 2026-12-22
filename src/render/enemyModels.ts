@@ -39,8 +39,7 @@ function humanoid(o: HOpts): Rig {
 function eyes(m: Model, hr: number, color: number, glow: number, spread = 0.38) {
   for (const sx of [-1, 1]) m.box(hr * 0.26, hr * 0.2, 0.06, color, { p: [sx * hr * spread, hr * 1.02, hr * 0.9], glow, shade: 0 });
 }
-function finish(r: Rig, swing: number, lean: number): EnemyVisual {
-  const kinds: (keyof Rig['pivots'])[] = ['body', 'head', 'armL', 'armR', 'legL', 'legR'];
+function finish(r: Rig, swing: number, lean: number, kinds: (keyof Rig['pivots'])[] = ['body', 'head', 'armL', 'armR', 'legL', 'legR']): EnemyVisual {
   return {
     swing, lean,
     parts: kinds.map((k) => {
@@ -149,6 +148,197 @@ function boss(): EnemyVisual {
   return finish(r, 0.42, 0.04);
 }
 
+const mk = (kind: PartKind, m: Model, pivot: [number, number, number]): EnemyPart => {
+  const geo = m.build();
+  geo.userData.shared = true;
+  return { kind, geo, pivot };
+};
+
+/** Dune Wyrm: a horned sand serpent. Long, low silhouette with a reared head. */
+function wyrm(): EnemyVisual {
+  const SAND = 0xc9a25a, SAND_D = 0x8a6a34, BELLY = 0xead9a8, HORN = 0x3a2a1c;
+  const body = new Model();
+  const coil: [number, number, number][] = [[0.55, 0.55, 0.5], [0.72, 0.62, -0.35], [0.5, 0.56, -1.25], [0.34, 0.5, -2.1], [0.26, 0.42, -2.9]];
+  for (const [y, r, z] of coil) {
+    body.ball(r, SAND, { p: [0, y, z], s: [1, 0.95, 1.25] }, 1);
+    body.ball(r * 0.8, BELLY, { p: [0, y - r * 0.35, z], s: [0.9, 0.7, 1.2] }, 0);
+    body.cone(r * 0.3, r * 0.85, 4, SAND_D, { p: [0, y + r * 0.95, z] });
+  }
+  body.cyl(0.4, 0.58, 2.0, 7, SAND, { p: [0, 1.4, 0.95], r: [0.38, 0, 0] });
+  for (let k = 0; k < 4; k++) body.box(0.6 - k * 0.05, 0.1, 0.3, BELLY, { p: [0, 0.75 + k * 0.4, 1.12 + k * 0.16], r: [0.38, 0, 0], shade: 0 });
+  for (let k = 0; k < 3; k++) body.cone(0.12, 0.4, 4, SAND_D, { p: [0, 1.0 + k * 0.45, 0.42 + k * 0.18], r: [-1.0, 0, 0] });
+  const head = new Model()
+    .box(0.96, 0.56, 1.3, SAND, { p: [0, 0.1, 0.5] })
+    .box(0.76, 0.24, 1.1, SAND_D, { p: [0, -0.34, 0.46], r: [0.26, 0, 0] })
+    .box(1.12, 0.42, 0.5, SAND_D, { p: [0, 0.18, -0.14] });
+  for (const sx of [-1, 1]) {
+    head.cone(0.16, 1.2, 5, HORN, { p: [sx * 0.44, 0.62, -0.36], r: [-0.95, 0, -sx * 0.35] });
+    head.cone(0.1, 0.6, 4, HORN, { p: [sx * 0.66, 0.24, -0.2], r: [-0.3, 0, -sx * 1.2] });
+    head.box(0.1, 0.14, 0.26, 0xffb02a, { p: [sx * 0.46, 0.26, 0.76], glow: 6, shade: 0 });
+    for (let k = 0; k < 3; k++) head.cone(0.06, 0.26, 4, 0xf4efe0, { p: [sx * 0.34, -0.16, 0.6 + k * 0.22], r: [PI, 0, 0] });
+    head.cone(0.08, 0.5, 4, 0xf4efe0, { p: [sx * 0.36, -0.26, 1.16], r: [PI * 0.62, 0, 0] });
+  }
+  const tail = new Model()
+    .cyl(0.08, 0.24, 1.5, 6, SAND, { p: [0, 0, -0.7], r: [-PI / 2, 0, 0] })
+    .gem(0.22, HORN, { p: [0, 0.04, -1.55], s: [0.8, 0.8, 1.5] });
+  for (let k = 0; k < 3; k++) tail.cone(0.06, 0.3, 4, SAND_D, { p: [0, 0.2, -0.3 - k * 0.4] });
+  return { swing: 0.6, lean: 0, parts: [mk('body', body, [0, 0, 0]), mk('head', head, [0, 2.35, 1.3]), mk('tail', tail, [0, 0.4, -3.1])] };
+}
+
+/** Elder Treant: a walking tree. Wide canopy crown and branch arms. */
+function treant(): EnemyVisual {
+  const BARK = 0x5e4630, BARK_D = 0x3a2a1c, MOSS = 0x4f8a36, LEAF = 0x3f9a44, LEAF_L = 0x7cc24a;
+  const r = humanoid({ skin: BARK, cloth: BARK, dark: BARK_D, bulk: 1.3, head: 1.0, arm: 1.35, leg: 0.9 });
+  r.body.cyl(0.5, 0.62, 0.9, 7, BARK, { p: [0, 0.45, 0] }).box(0.5, 0.2, 0.5, MOSS, { p: [0.22, 0.86, 0.02], shade: 0 }).box(0.4, 0.3, 0.1, MOSS, { p: [-0.2, 0.3, 0.3] });
+  r.body.gem(0.17, 0xb6ff5a, { p: [0, 0.55, 0.33], s: [1, 1.3, 0.5], glow: 5, shade: 0 });
+  for (const sx of [-1, 1]) r.body.ball(0.34, BARK_D, { p: [sx * 0.64, 0.84, 0], s: [1.1, 0.8, 1] }, 0).cone(0.09, 0.5, 4, BARK, { p: [sx * 0.74, 1.1, -0.05], r: [0, 0, -sx * 0.5] });
+  r.head = new Model().cyl(0.3, 0.38, 0.5, 7, BARK, { p: [0, 0.25, 0] }).box(0.3, 0.1, 0.1, BARK_D, { p: [0, 0.1, 0.33], shade: 0 });
+  for (const sx of [-1, 1]) r.head.box(0.12, 0.09, 0.08, 0xb6ff5a, { p: [sx * 0.15, 0.32, 0.31], glow: 7, shade: 0 }).cone(0.07, 0.5, 4, BARK_D, { p: [sx * 0.34, 0.5, 0], r: [0, 0, -sx * 0.9] });
+  const crown: [number, number, number, number][] = [[0, 0.95, 0, 0.62], [0.5, 0.78, 0.1, 0.42], [-0.5, 0.8, -0.1, 0.44], [0.1, 0.82, -0.48, 0.4], [-0.08, 1.34, 0.05, 0.4]];
+  crown.forEach(([x, y, z, rr], k) => r.head.ball(rr, k % 2 ? LEAF_L : LEAF, { p: [x, y, z], s: [1.1, 0.85, 1.1] }, 1));
+  for (const k of ['armL', 'armR'] as const) {
+    const sx = k === 'armL' ? 1 : -1;
+    for (let f = 0; f < 3; f++) r[k].cone(0.07, 0.46, 4, BARK_D, { p: [sx * (f - 1) * 0.12, r.hand - 0.2, (f - 1) * 0.12], r: [PI + (f - 1) * 0.35, 0, sx * 0.2] });
+    r[k].ball(0.24, LEAF, { p: [sx * 0.12, 0.05, -0.05], s: [1, 0.7, 1] }, 0);
+  }
+  for (const k of ['legL', 'legR'] as const) for (let f = 0; f < 3; f++) r[k].cone(0.12, 0.5, 4, BARK_D, { p: [(f - 1) * 0.22, -0.62, 0.22 - Math.abs(f - 1) * 0.1], r: [PI * 0.62, 0, (f - 1) * -0.5] });
+  return finish(r, 0.38, 0.06);
+}
+
+/** Frost Giant: a towering ice-blue brute with a crystal maul. */
+function giant(): EnemyVisual {
+  const SKIN = 0x9fc6e6, SKIN_D = 0x6c93b8, FUR = 0xeef4fa, HIDE = 0x4c5a74, ICE = 0xbff2ff;
+  const r = humanoid({ skin: SKIN, cloth: HIDE, dark: 0x2c3448, bulk: 1.45, head: 1.0, arm: 1.2, leg: 1 });
+  const hr = 0.3;
+  eyes(r.head, hr, 0x7af0ff, 7);
+  r.head.box(0.46, 0.2, 0.32, SKIN_D, { p: [0, 0.14, 0.14] }).box(0.52, 0.12, 0.4, 0x3a4660, { p: [0, 0.52, 0.02] });
+  for (let k = 0; k < 5; k++) r.head.cone(0.07, 0.34 + (k === 2 ? 0.16 : 0), 4, FUR, { p: [(k - 2) * 0.1, -0.04, 0.26], r: [PI, 0, 0] });
+  for (const sx of [-1, 1]) r.head.cone(0.1, 0.56, 5, ICE, { p: [sx * 0.34, 0.66, 0], r: [0, 0, -sx * 0.6], glow: 1.6 });
+  r.body.ball(0.6, SKIN, { p: [0, 0.5, 0.06], s: [1.15, 0.9, 0.85] }, 1).box(1.3, 0.2, 0.66, 0x2c3448, { p: [0, 0.08, 0], shade: 0 });
+  for (const sx of [-1, 1]) r.body.ball(0.4, FUR, { p: [sx * 0.66, 0.92, -0.02], s: [1.1, 0.75, 1.1] }, 1);
+  r.body.ball(0.36, FUR, { p: [0, 0.98, -0.2], s: [1.6, 0.6, 1] }, 0);
+  for (let k = 0; k < 3; k++) r.body.cone(0.13, 0.62 - Math.abs(k - 1) * 0.14, 4, ICE, { p: [(k - 1) * 0.34, 1.02, -0.34], r: [-0.45, 0, (k - 1) * -0.3], glow: 2.2 });
+  // crystal maul
+  r.armR.cyl(0.07, 0.07, 1.7, 5, 0x3a2f28, { p: [0, r.hand, 0.6], r: [PI / 2, 0, 0] });
+  r.armR.gem(0.46, ICE, { p: [0, r.hand, 1.5], s: [1, 1.2, 1], glow: 2.6 }).box(0.6, 0.12, 0.3, 0x3a4660, { p: [0, r.hand, 1.5] });
+  r.armL.box(0.34, 0.3, 0.36, HIDE, { p: [0, r.hand + 0.26, 0] });
+  for (const k of ['legL', 'legR'] as const) r[k].box(0.46, 0.22, 0.5, FUR, { p: [0, -0.56, 0.04] });
+  return finish(r, 0.4, 0.05);
+}
+
+/** Rockslide Titan: boulders stacked into a man. */
+function titan(): EnemyVisual {
+  const ROCK = 0xa8553a, ROCK_D = 0x6e3524, ROCK_L = 0xc97a52, GLOW = 0xffb347;
+  const r = humanoid({ skin: ROCK, cloth: ROCK_D, dark: 0x3e1f16, bulk: 1.5, head: 0.85, arm: 1.3, leg: 0.85 });
+  r.body.ball(0.72, ROCK, { p: [0, 0.5, 0], s: [1.2, 0.95, 0.9] }, 0).ball(0.5, ROCK_L, { p: [0.3, 0.95, -0.1], s: [1.2, 0.7, 1] }, 0).ball(0.46, ROCK_D, { p: [-0.36, 0.9, 0.05] }, 0);
+  r.body.box(0.12, 0.5, 0.08, GLOW, { p: [0.05, 0.5, 0.6], r: [0, 0, 0.4], glow: 4, shade: 0 }).box(0.1, 0.34, 0.08, GLOW, { p: [-0.2, 0.34, 0.58], r: [0, 0, -0.6], glow: 4, shade: 0 });
+  r.head = new Model().ball(0.34, ROCK_D, { p: [0, 0.26, 0], s: [1.1, 0.9, 1] }, 0).box(0.4, 0.07, 0.08, GLOW, { p: [0, 0.3, 0.3], glow: 6, shade: 0 });
+  for (const k of ['armL', 'armR'] as const) r[k].ball(0.36, ROCK_L, { p: [0, r.hand, 0], s: [1, 1.1, 1] }, 0).ball(0.3, ROCK_D, { p: [0, 0.02, 0] }, 0);
+  r.armR.ball(0.5, ROCK, { p: [0, r.hand - 0.1, 0.5] }, 0);
+  for (const k of ['legL', 'legR'] as const) r[k].ball(0.3, ROCK_L, { p: [0, -0.5, 0.05], s: [1.1, 0.8, 1.3] }, 0);
+  return finish(r, 0.36, 0.1);
+}
+
+/** Lich King: robed skeleton with a crown and a soul-fire staff. */
+function lich(): EnemyVisual {
+  const ROBE = 0x2c2440, ROBE_L = 0x4a3a6e, SOUL = 0x6affc8;
+  const r = humanoid({ skin: BONE, cloth: ROBE, dark: 0x16121f, bulk: 0.9, head: 1.05, arm: 1.1, leg: 1.05 });
+  r.body.cyl(0.36, 0.7, 1.75, 7, ROBE, { p: [0, -0.02, 0] }).box(0.2, 1.5, 0.06, ROBE_L, { p: [0, 0.05, 0.5], r: [-0.2, 0, 0] });
+  for (const sx of [-1, 1]) r.body.cone(0.3, 0.5, 5, ROBE_L, { p: [sx * 0.5, 0.86, 0], r: [0, 0, -sx * 0.5] });
+  r.body.gem(0.13, SOUL, { p: [0, 0.6, 0.34], glow: 6, shade: 0 });
+  const hr = 0.315;
+  eyes(r.head, hr, SOUL, 8, 0.42);
+  r.head.box(0.3, 0.2, 0.26, 0xd6d0bd, { p: [0, 0.08, 0.06] }).cyl(0.34, 0.32, 0.12, 8, GOLD, { p: [0, 0.56, 0], shade: 0 });
+  for (let k = 0; k < 5; k++) r.head.cone(0.06, 0.3, 4, GOLD, { p: [Math.sin(k * 1.257) * 0.3, 0.74, Math.cos(k * 1.257) * 0.3], shade: 0 });
+  r.armR.cyl(0.05, 0.05, 2.5, 5, 0x1a1622, { p: [0, r.hand + 0.5, 0.2] }).gem(0.24, SOUL, { p: [0, r.hand + 1.9, 0.2], glow: 7, shade: 0 });
+  for (const sx of [-1, 1]) r.armR.cone(0.06, 0.4, 4, BONE, { p: [sx * 0.2, r.hand + 1.78, 0.2], r: [0, 0, sx * 0.5] });
+  return finish(r, 0.3, 0.04);
+}
+
+/** Infernal Lord: a horned, molten-cracked king with a burning blade. */
+function infernal(): EnemyVisual {
+  const ASH = 0x2a2226, ASH_L = 0x45383c, LAVA = 0xff6a1a, HOT = 0xffc24a;
+  const r = humanoid({ skin: ASH, cloth: ASH_L, dark: 0x140f12, bulk: 1.35, head: 1.0, arm: 1.1, leg: 1 });
+  const hr = 0.3;
+  eyes(r.head, hr, HOT, 8);
+  r.head.box(0.3, 0.06, 0.08, LAVA, { p: [0, 0.12, 0.28], glow: 5, shade: 0 });
+  for (const sx of [-1, 1]) r.head.cone(0.12, 0.8, 5, 0x1a1416, { p: [sx * 0.36, 0.66, -0.05], r: [-0.3, 0, -sx * 0.5] }).cone(0.07, 0.4, 4, LAVA, { p: [sx * 0.52, 1.0, -0.14], r: [-0.3, 0, -sx * 0.2], glow: 3, shade: 0 });
+  r.body.box(0.95, 0.5, 0.58, ASH_L, { p: [0, 0.64, 0.02] }).gem(0.2, HOT, { p: [0, 0.6, 0.34], s: [1, 1, 0.5], glow: 7, shade: 0 });
+  for (let k = 0; k < 4; k++) r.body.box(0.07, 0.34, 0.06, LAVA, { p: [(k - 1.5) * 0.24, 0.3 + (k % 2) * 0.12, 0.3], r: [0, 0, (k - 1.5) * 0.3], glow: 5, shade: 0 });
+  for (const sx of [-1, 1]) r.body.ball(0.38, ASH, { p: [sx * 0.7, 0.92, 0], s: [1.1, 0.8, 1.1] }, 0).cone(0.12, 0.5, 4, LAVA, { p: [sx * 0.8, 1.2, 0], r: [0, 0, -sx * 0.4], glow: 3 });
+  r.body.poly([[-0.6, 0.9, -0.32], [0.6, 0.9, -0.32], [0.8, -0.8, -0.7], [0, -0.55, -0.85], [-0.8, -0.8, -0.7]], 0x7a1c10, { shade: 0.5 });
+  r.armR.box(0.2, 0.07, 2.2, 0x1a1416, { p: [0, r.hand, 1.15] }).box(0.1, 0.03, 2.0, HOT, { p: [0, r.hand + 0.05, 1.15], glow: 7, shade: 0 }).box(0.6, 0.1, 0.12, ASH_L, { p: [0, r.hand, 0.08] });
+  for (const k of ['legL', 'legR'] as const) r[k].box(0.42, 0.3, 0.46, ASH_L, { p: [0, -0.5, 0.02] }).box(0.1, 0.3, 0.06, LAVA, { p: [0, -0.3, 0.2], glow: 4, shade: 0 });
+  return finish(r, 0.42, 0.04);
+}
+
+/** Void Herald: a tall hooded figure with a star for a face and orbiting shards. */
+function herald(): EnemyVisual {
+  const ROBE = 0x1c1840, ROBE_L = 0x3a2f7a, STAR = 0xc9a8ff, CYAN = 0x7ae8ff;
+  const r = humanoid({ skin: 0x0e0c20, cloth: ROBE, dark: 0x0a0818, bulk: 0.85, head: 1.1, arm: 1.25, leg: 1.1 });
+  r.body.cyl(0.3, 0.78, 1.9, 6, ROBE, { p: [0, -0.06, 0] }).box(0.16, 1.6, 0.06, ROBE_L, { p: [0, 0, 0.54], r: [-0.22, 0, 0] });
+  r.body.cyl(0.62, 0.5, 0.2, 6, ROBE_L, { p: [0, 0.86, 0] });
+  for (let k = 0; k < 3; k++) r.body.gem(0.14, k === 1 ? CYAN : STAR, { p: [Math.sin(k * 2.1) * 0.95, 0.9 + k * 0.25, Math.cos(k * 2.1) * 0.8 - 0.2], s: [0.7, 1.5, 0.7], glow: 6, shade: 0 });
+  r.head = new Model().cone(0.42, 0.95, 6, ROBE, { p: [0, 0.5, -0.06] }).ball(0.26, 0x05040c, { p: [0, 0.3, 0.1] }, 0).gem(0.14, STAR, { p: [0, 0.32, 0.32], glow: 9, shade: 0 });
+  for (const k of ['armL', 'armR'] as const) r[k].cone(0.24, 0.6, 5, ROBE_L, { p: [0, r.hand + 0.3, 0], r: [PI, 0, 0] });
+  r.armL.gem(0.2, CYAN, { p: [0, r.hand - 0.3, 0.1], glow: 8, shade: 0 });
+  return finish(r, 0.22, 0.02);
+}
+
+/** Storm Roc: a broad-winged thunderbird. */
+function roc(): EnemyVisual {
+  const FEATHER = 0xeef2f8, WING = 0x3f5f9a, WING_D = 0x27406e, BEAK = 0xf0b63a, BOLT = 0x9fe8ff;
+  const body = new Model().ball(1, FEATHER, { s: [0.7, 0.66, 1.35] }, 1).ball(0.6, WING, { p: [0, 0.3, -0.3], s: [0.9, 0.6, 1.4] }, 0);
+  for (const sx of [-1, 1]) body.cone(0.12, 0.5, 4, BEAK, { p: [sx * 0.35, -0.7, 0.1], r: [PI, 0, 0] });
+  const head = new Model().ball(0.44, FEATHER, { p: [0, 0.1, 0.2] }, 1).cone(0.2, 0.7, 4, BEAK, { p: [0, 0, 0.85], r: [PI / 2 + 0.25, 0, 0] });
+  for (const sx of [-1, 1]) head.box(0.08, 0.1, 0.14, BOLT, { p: [sx * 0.32, 0.2, 0.42], glow: 8, shade: 0 });
+  for (let k = 0; k < 3; k++) head.cone(0.08, 0.6, 4, BOLT, { p: [(k - 1) * 0.16, 0.52, -0.1], r: [-0.8, 0, (k - 1) * -0.3], glow: 2.5 });
+  const wing = (s: number) =>
+    new Model()
+      .poly([[0, 0, 0.7], [s * 2.2, 0.2, 0.9], [s * 4.0, 0.1, 0.3], [s * 3.6, 0, -0.5], [s * 2.8, 0, -0.2], [s * 2.3, 0, -0.9], [s * 1.5, 0, -0.5], [s * 0.9, 0, -1.1], [0, 0, -0.7]], WING, { shade: 0 })
+      .poly([[0, 0.06, 0.6], [s * 1.9, 0.24, 0.8], [s * 1.6, 0.06, -0.2], [0, 0.06, -0.3]], FEATHER, { shade: 0 })
+      .box(1.2, 0.05, 0.1, BOLT, { p: [s * 3.2, 0.14, 0.4], r: [0, s * 0.3, 0], glow: 4, shade: 0 });
+  const tail = new Model().poly([[0, 0, 0], [0.9, 0, -1.9], [0.3, 0, -1.5], [0, 0, -2.2], [-0.3, 0, -1.5], [-0.9, 0, -1.9]], WING_D, { shade: 0 });
+  return { swing: 0.75, lean: 0, parts: [mk('body', body, [0, 0, 0]), mk('head', head, [0, 0.4, 1.3]), mk('wingL', wing(1), [0.4, 0.3, 0.1]), mk('wingR', wing(-1), [-0.4, 0.3, 0.1]), mk('tail', tail, [0, 0, -1.2])] };
+}
+
+const NO_ARMS: (keyof Rig['pivots'])[] = ['body', 'head', 'legL', 'legR'];
+
+/** Shaman: feathered mask and a glowing staff. Arms are part of the body to save draw calls. */
+function shaman(): EnemyVisual {
+  const r = humanoid({ skin: 0xb07a4a, cloth: 0x2f6a5a, dark: 0x1c3a34, bulk: 0.85, head: 1.25, arm: 1, leg: 0.85 });
+  const hr = 0.375, HEAL = 0x7dff9a;
+  r.head.box(0.5, 0.6, 0.08, 0xe8dcc0, { p: [0, hr, hr * 0.92] }).box(0.1, 0.3, 0.05, 0xd9482f, { p: [0, hr * 0.7, hr * 0.92 + 0.05], shade: 0 });
+  for (const sx of [-1, 1]) r.head.box(0.12, 0.08, 0.05, HEAL, { p: [sx * 0.13, hr * 1.25, hr * 0.92 + 0.05], glow: 7, shade: 0 });
+  for (let k = 0; k < 5; k++) r.head.cone(0.08, 0.6, 4, k % 2 ? 0xd9482f : 0xf0b63a, { p: [(k - 2) * 0.17, hr * 2.1 - Math.abs(k - 2) * 0.08, -0.05], r: [0, 0, (k - 2) * -0.28] });
+  r.body.box(0.2, 0.7, 0.22, 0xb07a4a, { p: [0.48, 0.5, 0.1], r: [-0.5, 0, 0] }).box(0.2, 0.7, 0.22, 0xb07a4a, { p: [-0.48, 0.45, 0], r: [0.2, 0, 0] });
+  r.body.cyl(0.05, 0.05, 2.2, 5, WOOD_D, { p: [0.5, 0.75, 0.42] }).gem(0.22, HEAL, { p: [0.5, 1.95, 0.42], glow: 7, shade: 0 });
+  r.body.box(0.6, 0.5, 0.1, 0x3f8a72, { p: [0, 0.2, 0.26] });
+  return finish(r, 0.7, 0.1, NO_ARMS);
+}
+
+/** Shield Bearer: a broad soldier behind a glowing tower shield. */
+function bearer(): EnemyVisual {
+  const r = humanoid({ skin: 0x8a7a6a, cloth: 0x6a5a40, dark: 0x3a3020, bulk: 1.2, head: 1.0, arm: 1, leg: 0.95 });
+  const hr = 0.3, WARD = 0x8fd8ff;
+  r.head.cyl(0.33, 0.35, 0.34, 8, STEEL_D, { p: [0, 0.42, 0] }).box(0.4, 0.06, 0.08, 0x0c0c10, { p: [0, 0.34, 0.3], shade: 0 });
+  eyes(r.head, hr, WARD, 3);
+  r.body.box(0.24, 0.7, 0.26, STEEL_D, { p: [0.58, 0.5, 0.2], r: [-0.9, 0, 0] }).box(0.24, 0.7, 0.26, STEEL_D, { p: [-0.58, 0.45, 0] });
+  // tower shield held in front
+  r.body.box(0.95, 1.15, 0.1, 0x3d5f8a, { p: [0.3, 0.3, 0.6] }).box(1.03, 0.1, 0.14, GOLD, { p: [0.3, 0.87, 0.6], shade: 0 }).box(1.03, 0.1, 0.14, GOLD, { p: [0.3, -0.27, 0.6], shade: 0 });
+  r.body.gem(0.22, WARD, { p: [0.3, 0.32, 0.68], s: [1, 1.3, 0.4], glow: 6, shade: 0 });
+  return finish(r, 0.5, 0.08, NO_ARMS);
+}
+
+/** One bat of the swarm: three parts only. */
+function bat(): EnemyVisual {
+  const FUR = 0x3a2f4a, SKIN = 0x5a4670;
+  const body = new Model().ball(0.5, FUR, { s: [0.8, 0.8, 1.2] }, 0).ball(0.34, FUR, { p: [0, 0.12, 0.55] }, 0);
+  for (const sx of [-1, 1]) body.cone(0.12, 0.4, 4, FUR, { p: [sx * 0.2, 0.46, 0.5] }).box(0.08, 0.08, 0.06, 0xff5a3a, { p: [sx * 0.14, 0.18, 0.86], glow: 6, shade: 0 });
+  const wing = (s: number) => new Model().poly([[0, 0, 0.45], [s * 1.3, 0.1, 0.6], [s * 2.3, 0, 0.1], [s * 1.8, 0, -0.35], [s * 1.25, 0, -0.1], [s * 0.7, 0, -0.5], [0, 0, -0.35]], SKIN, { shade: 0 });
+  return { swing: 0.75, lean: 0, parts: [mk('body', body, [0, 0, 0]), mk('wingL', wing(1), [0.25, 0.1, 0]), mk('wingR', wing(-1), [-0.25, 0.1, 0])] };
+}
+
 function dragon(): EnemyVisual {
   const RED = 0xb5372a, RED_D = 0x7a1f1a, BELLY = 0xe2b46a;
   const body = new Model()
@@ -175,18 +365,13 @@ function dragon(): EnemyVisual {
     .cyl(0.14, 0.42, 1.5, 6, RED, { p: [0, 0, -0.7], r: [-PI / 2, 0, 0] })
     .cyl(0.04, 0.15, 1.3, 5, RED, { p: [0, 0, -2.05], r: [-PI / 2, 0, 0] })
     .poly([[0, 0.38, -2.5], [0, 0, -3.2], [0, -0.38, -2.5], [0, 0, -2.3]], RED_D, { shade: 0 });
-  const mk = (kind: PartKind, m: Model, pivot: [number, number, number]): EnemyPart => {
-    const geo = m.build();
-    geo.userData.shared = true;
-    return { kind, geo, pivot };
-  };
   return {
     swing: 0.75, lean: 0,
     parts: [mk('body', body, [0, 0, 0]), mk('head', head, [0, 0.95, 1.95]), mk('wingL', wing(1), [0.45, 0.35, 0.1]), mk('wingR', wing(-1), [-0.45, 0.35, 0.1]), mk('tail', tail, [0, 0, -1.2])],
   };
 }
 
-const BUILD: Record<EnemyId, () => EnemyVisual> = { goblin, skeleton, orc, knight, troll, dragon, boss };
+const BUILD: Record<EnemyId, () => EnemyVisual> = { goblin, skeleton, orc, knight, troll, dragon, shaman, bearer, bat, boss, wyrm, treant, giant, titan, lich, roc, infernal, herald };
 const cache = new Map<EnemyId, EnemyVisual>();
 export function enemyVisual(id: EnemyId): EnemyVisual {
   let v = cache.get(id);

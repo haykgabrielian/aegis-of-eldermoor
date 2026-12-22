@@ -33,6 +33,9 @@ export class World {
   private scaleCeil = 1;
   private lastAvg = 0;
   private lastDrop = false;
+  /** Shadow map size the player asked for, and how many halvings a slow GPU has cost it. */
+  private shadowWanted = 2048;
+  private shadowDrop = 0;
   private _v = new THREE.Vector3();
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -116,7 +119,11 @@ export class World {
 
   setShadows(q: ShadowQuality) {
     this.sun.castShadow = q !== 'off';
-    const size = q === 'high' ? 4096 : 2048;
+    this.shadowWanted = q === 'high' ? 4096 : 2048;
+    this.applyShadowSize();
+  }
+  private applyShadowSize() {
+    const size = Math.max(1024, this.shadowWanted >> this.shadowDrop);
     if (this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.mapSize.set(size, size);
       this.sun.shadow.map?.dispose();
@@ -129,6 +136,10 @@ export class World {
     this.fAcc = this.fN = this.fStable = 0;
     this.scaleCeil = 1;
     this.lastDrop = false;
+    if (this.shadowDrop) {
+      this.shadowDrop = 0;
+      this.applyShadowSize();
+    }
     if (this.renderScale !== 1) {
       this.renderScale = 1;
       this.resize();
@@ -162,6 +173,10 @@ export class World {
       this.lastDrop = true;
       this.fStable = 0;
       this.resize();
+    } else if (avg > 19.5 && this.shadowDrop < 2 && this.sun.castShadow && this.shadowWanted >> this.shadowDrop > 1024) {
+      // resolution is at its floor and the frame is still slow: the shadow pass is the next biggest cost
+      this.shadowDrop++;
+      this.applyShadowSize();
     } else if (avg < 17.6 && ++this.fStable >= 14 && this.renderScale / 0.85 < this.scaleCeil) {
       this.fStable = 0;
       this.renderScale = Math.min(1, this.renderScale / 0.85);

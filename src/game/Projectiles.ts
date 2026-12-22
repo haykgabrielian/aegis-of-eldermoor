@@ -254,7 +254,7 @@ export class ProjectileSystem {
       if (d > r) continue;
       const f = d < r * 0.45 ? 1 : 1 - 0.5 * ((d - r * 0.45) / (r * 0.55));
       en.hit(o, p.dmg * f, 'explosive', p.tower);
-      if (p.level >= 3 && o.alive && o.type !== 'boss') o.stagger = Math.max(o.stagger, 0.35);
+      if (p.level >= 3 && o.alive && !o.def.boss) o.stagger = Math.max(o.stagger, 0.35);
     }
     g.fx.explosion(p.tx, p.ty, p.tz, r);
     g.audio.play('explosion');

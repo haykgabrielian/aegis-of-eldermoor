@@ -1,5 +1,5 @@
 export type DamageType = 'physical' | 'explosive' | 'frost' | 'magic' | 'poison' | 'lightning';
-export type TowerId = 'archer' | 'cannon' | 'ice' | 'magic' | 'poison' | 'lightning';
+export type TowerId = 'archer' | 'cannon' | 'ice' | 'magic' | 'poison' | 'lightning' | 'banner';
 export type Priority = 'first' | 'last' | 'strong' | 'weak';
 
 export interface TowerLevel {
@@ -15,6 +15,9 @@ export interface TowerLevel {
   dot?: number;
   dotTime?: number;
   chains?: number;
+  /** Support towers: fire-rate and damage bonus given to towers in range (0.15 = +15%). */
+  haste?: number;
+  power?: number;
   note: string;
 }
 
@@ -28,12 +31,14 @@ export interface TowerDef {
   hitsGround: boolean;
   color: string;
   hotkey: string;
+  /** Does not attack; empowers other towers in range. */
+  support?: boolean;
   levels: [TowerLevel, TowerLevel, TowerLevel];
 }
 
-export const TOWER_ORDER: TowerId[] = ['archer', 'cannon', 'ice', 'magic', 'poison', 'lightning'];
+export const TOWER_ORDER: TowerId[] = ['archer', 'cannon', 'ice', 'magic', 'poison', 'lightning', 'banner'];
 
-export const TOWERS: Record<TowerId, TowerDef> = {
+export const TOWERS = {
   archer: {
     id: 'archer', name: 'Archer Tower', role: 'Rapid single target',
     desc: 'Fast ballista bolts with the longest reach. Reliable against air and ground, blunted by heavy armor.',
@@ -94,6 +99,17 @@ export const TOWERS: Record<TowerId, TowerDef> = {
       { cost: 290, damage: 104, range: 13, cooldown: 0.9, chains: 6, note: 'Storm coil: arcs to 6, no damage falloff' },
     ],
   },
+} as Record<TowerId, TowerDef>;
+
+TOWERS.banner = {
+  id: 'banner', name: 'War Banner', role: 'Empowers nearby towers',
+  desc: 'Does not attack. Every tower inside its circle fires faster, so plant it where your best towers stand together. Banners do not stack.',
+  damageType: 'physical', hitsAir: false, hitsGround: false, color: '#ff8a5a', hotkey: '7', support: true,
+  levels: [
+    { cost: 120, damage: 0, range: 14, cooldown: 1, haste: 0.2, note: 'Towers in range fire 20% faster' },
+    { cost: 110, damage: 0, range: 16, cooldown: 1, haste: 0.3, note: 'Wider circle, 30% faster' },
+    { cost: 200, damage: 0, range: 18, cooldown: 1, haste: 0.4, power: 0.15, note: 'Royal standard: 40% faster and +15% damage' },
+  ],
 };
 
 export const PRIORITIES: { id: Priority; label: string; tip: string }[] = [

@@ -8,6 +8,10 @@ import type { Game } from './Game';
 
 const R = Math.random;
 
+/** The War Banner's pulse: a faint gold, a fraction of the usual ring brightness. */
+const RALLY: [number, number, number] = [C.gold[0] * 0.3, C.gold[1] * 0.3, C.gold[2] * 0.3];
+const STUN_A = [C.red, C.poison, C.iceW, C.dust], STUN_B = [C.ember, C.poisonD, C.ice, C.dustD];
+
 export class Tower {
   readonly def: TowerDef;
   level = 1;
@@ -22,6 +26,18 @@ export class Tower {
   recoil = 0;
   pulse = 0;
   stun = 0;
+  /** Look of the current stun: 0 slam, 1 vines, 2 ice, 3 rubble. */
+  stunFx = 0;
+  /** While above zero the tower fires slower (Frost Giant aura). */
+  chill = 0;
+  /** War Banner bonus currently on this tower: fire rate and damage, with the time it has left. */
+  buffT = 0;
+  buffRate = 0;
+  buffPow = 0;
+  /** Seconds since this tower last fired, counted down from 1.2; a War Banner only animates while a tower in its circle has this above zero. */
+  firedT = 0;
+  /** War Banner only: a tower in its circle is firing. */
+  rallying = false;
   kills = 0;
   dealt = 0;
   invested: number;
@@ -84,7 +100,7 @@ export class Tower {
     const r = this.stats.range, r2 = r * r, pr = this.priority, id = this.id;
     let best: Enemy | null = null, bs = -1e18;
     for (const e of this.game.enemies.list) {
-      if (!e.alive) continue;
+      if (!e.alive || e.hidden) continue;
       if (e.def.flying ? !this.def.hitsAir : !this.def.hitsGround) continue;
       const dx = e.pos.x - this.x, dz = e.pos.z - this.z;
       if (dx * dx + dz * dz > r2) continue;
@@ -114,26 +130,56 @@ export class Tower {
       }
     }
     // idle animation
-    for (let i = 0; i < m.spin.length; i++) m.spin[i].rotation.y += dt * (i % 2 ? -1.6 : 1.1) * (1 + this.pulse * 4);
-    for (const f of m.float) f.position.y += Math.sin(time * 2 + this.seed) * dt * 0.12;
+    if (this.firedT > 0) this.firedT -= dt;
+    if (!this.def.support || this.rallying) {
+      for (let i = 0; i < m.spin.length; i++) m.spin[i].rotation.y += dt * (i % 2 ? -1.6 : 1.1) * (this.def.support ? 0.45 : 1 + this.pulse * 4);
+      for (const f of m.float) f.position.y += Math.sin(time * 2 + this.seed) * dt * 0.12;
+    }
     this.pulse = Math.max(0, this.pulse - dt * 3.5);
     this.recoil = Math.max(0, this.recoil - dt * 4);
     if (m.recoil) m.recoil.position.z = -this.recoil * (this.id === 'cannon' ? 0.55 : 0.4);
-    if (m.glow) (m.glow.material as THREE.MeshStandardMaterial).emissiveIntensity = this.stun > 0 ? 0.2 : m.glowBase + this.pulse * 6;
+    if (m.glow) (m.glow.material as THREE.MeshStandardMaterial).emissiveIntensity = this.stun > 0 ? 0.2 : (this.def.support && !this.rallying ? 0.25 : m.glowBase) + this.pulse * 6;
     this.idleFx(dt);
 
     if (this.stun > 0) {
       this.stun -= dt;
-      if (R() < dt * 14) g.particles.emit(true, this.x + (R() - 0.5) * 2, this.y + m.height * (0.4 + R() * 0.6), this.z + (R() - 0.5) * 2, 0, 1.2, 0, 0.5, 0.4, 0.05, C.red, C.ember);
+      if (R() < dt * 14) g.particles.emit(true, this.x + (R() - 0.5) * 2, this.y + m.height * (0.4 + R() * 0.6), this.z + (R() - 0.5) * 2, 0, 1.2, 0, 0.5, 0.4, 0.05, STUN_A[this.stunFx], STUN_B[this.stunFx]);
+      if (this.stun <= 0) this.stunFx = 0;
       return;
     }
 
-    this.cd -= dt;
+    if (this.def.support) {
+      // aura: refresh the bonus on every other tower in the circle twice a second
+      if ((this.cd -= dt) > 0) return;
+      this.cd = 0.5;
+      const r2 = s.range * s.range;
+      this.rallying = false;
+      for (const t of g.towers) {
+        if (t.def.support || (t.x - this.x) ** 2 + (t.z - this.z) ** 2 > r2) continue;
+        t.buffT = 0.9;
+        t.buffRate = Math.max(t.buffRate, s.haste ?? 0);
+        t.buffPow = Math.max(t.buffPow, s.power ?? 0);
+        if (t.firedT > 0) this.rallying = true;
+      }
+      if (this.rallying && R() < 0.1) g.fx.ring(this.x, this.y + 0.3, this.z, 1, s.range, 1.1, RALLY);
+      return;
+    }
+    let rate = 1;
+    if (this.buffT > 0) {
+      rate += this.buffRate;
+      if ((this.buffT -= dt) <= 0) this.buffRate = this.buffPow = 0;
+      if (R() < dt * 2.5) g.particles.emit(true, this.x + (R() - 0.5) * 1.4, this.y + m.height * R(), this.z + (R() - 0.5) * 1.4, 0, 1.4, 0, 0.6, 0.22, 0.02, C.gold, C.goldD);
+    }
+    if (this.chill > 0) {
+      this.chill -= dt;
+      this.cd -= dt * 0.62 * rate;
+      if (R() < dt * 5) g.particles.emit(true, this.x + (R() - 0.5) * 1.6, this.y + m.height * R(), this.z + (R() - 0.5) * 1.6, 0, -0.5, 0, 0.7, 0.24, 0.02, C.iceW, C.iceD, 0.8);
+    } else this.cd -= dt * rate;
     this.retarget -= dt;
     let t = this.target;
     if (t) {
       const dx = t.pos.x - this.x, dz = t.pos.z - this.z;
-      if (!t.alive || dx * dx + dz * dz > s.range * s.range) t = null;
+      if (!t.alive || t.hidden || dx * dx + dz * dz > s.range * s.range) t = null;
     }
     if (!t || this.retarget <= 0) {
       t = this.pick();
@@ -193,6 +239,7 @@ export class Tower {
     const mx = this.x + sx * m.muzzleLen, my = this.y + m.muzzleY, mz = this.z + sz * m.muzzleLen;
     this.shots++;
     this.pulse = 1;
+    this.firedT = 1.2;
     switch (this.id) {
       case 'archer': {
         const pierce = this.level >= 3 && this.shots % 4 === 0;
@@ -249,7 +296,7 @@ export class Tower {
           dmg *= falloff;
           let nb: Enemy | null = null, nd = 7.5 * 7.5;
           for (const e of g.enemies.list) {
-            if (!e.alive || hit.includes(e)) continue;
+            if (!e.alive || e.hidden || hit.includes(e)) continue;
             const d2 = (e.pos.x - px) ** 2 + (e.aimY - py) ** 2 + (e.pos.z - pz) ** 2;
             if (d2 < nd) {
               nd = d2;

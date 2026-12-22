@@ -33,3 +33,20 @@ The script builds a fixed mix of all six towers on the best-covered spots, puts 
 - The jungle's flyers move at 62% speed (`flySpeed`), because the straight line from portal to the central citadel is far shorter than on other maps.
 - At enemy health x1.00 on realm 1, no single tower type wins (archer-only falls on wave 20, magic-only on 16, lightning-only on 12, cannon-only on 10). At x0.87 the first realm is forgiving and single-type defences can win.
 - Balance is steep: a 5-10% change in enemy health flips win to loss. Change one number at a time and re-run the script. Human difficulty is unverified.
+
+## Realm guardians
+
+- Wave 10 is the Dread Warlord in every realm. Wave 20 is led by the realm's own guardian, set by `finale` in `src/config/levels.ts`; `waveFor()` in `src/config/waves.ts` swaps it into the shared final wave. A realm without `finale` keeps the Warlord.
+- A guardian is an `EnemyDef` with `boss: true` and its own ability function in `src/game/Enemies.ts`. Each one must ask a question the realm's normal waves do not: Dune Wyrm (untargetable while burrowed, so cover the end of the road), Elder Treant (vines stun nearby towers, regrows unless poisoned), Frost Giant (slows nearby towers, freezes the highest-damage tower, immune to slow), Rockslide Titan (buries the longest-range tower for 6 s, stone armour), Lich King (raises husks, heals when they die near him), Storm Roc (flying; gales block physical hits; calls wyverns), Infernal Lord (hastens troops near him, eruption stuns towers), Void Herald (rifts spawn troops ahead of it, blinks forward at 66% and 33% health).
+- Summoning guardians are the easiest to make too hard: the Lich King and Void Herald both needed their summons cut after the first comparison run.
+- A guardian should be about as hard as the Warlord it replaces. Check by running wave 20 with the same towers twice, once with `level.finale` cleared, and comparing lives left.
+
+## Late-game ramp
+
+- Player feedback (2026-12-22): waves 11-20 felt very easy after wave 10. `LATE_RAMP` in `src/config/waves.ts` adds 2.5% enemy health per wave after wave 10 (+25% at wave 20). Tune this number first when the second half feels too easy or too hard; the scripted player is a poor judge of it.
+
+## Support tower and support enemies
+
+- **War Banner** (`support: true`): does not attack; towers within its range get `haste` (fire rate) and at level 3 `power` (damage). Bonuses do not stack; the largest wins. Build spots are sparse (a spot has a median of 2-3 others within 16 units), so the banner's range is 14/16/18. A smaller range covers nothing.
+- **Shaman** (`heal`): every 3 s heals allies within 7 by 7% (bosses a fifth of that). **Shield Bearer** (`guard`): allies within 6 take 35% less damage while it lives. **Bat Swarm**: flying, tiny, fast, in groups of 10-20; no shadows and only three parts each to keep draw calls down.
+- The new enemies appear from wave 6. They never appear in waves 1-5, so the opening stays the same.

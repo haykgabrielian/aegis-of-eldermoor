@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import type { LevelDef } from '../config/levels';
 import { Noise, lerp, smoothstep, clamp } from '../core/util';
 
+/** Share of generated build spots removed again, most crowded first. */
+const PAD_CUT = 0.15;
+
 export interface Pad {
   index: number;
   x: number;
@@ -262,6 +265,7 @@ export class LevelMap {
 
     // 2. Ordinary spots along the road, alternating sides; every third one sits further back,
     //    trading road coverage for safety from the boss's stun.
+    const firstOrdinary = this.pads.length;
     let k = 0;
     for (let d = 12; d < this.length - 9; d += 8.6, k++) {
       const order = k % 2 === 0 ? [1, -1] : [-1, 1];
@@ -273,6 +277,7 @@ export class LevelMap {
         break;
       }
     }
+    const firstSky = this.pads.length;
     // 3. Sky watch: flyers ignore the road and cross straight from portal to citadel, so make
     //    sure that line has build spots within reach even where the road swings wide of it.
     const lx = c.x - s.x, lz = c.z - s.z, ll = Math.hypot(lx, lz) || 1;
@@ -286,6 +291,28 @@ export class LevelMap {
         break;
       }
     }
+
+    // 4. Thin the field by 15%: drop the ordinary spot standing closest to a neighbour, again and
+    //    again, so the crowded pairs go first. Prime and sky-watch spots are never dropped.
+    const keep = this.pads.map(() => true);
+    for (let cut = Math.round(this.pads.length * PAD_CUT); cut > 0; cut--) {
+      let worst = -1, worstD = Infinity;
+      for (let i = firstOrdinary; i < firstSky; i++) {
+        if (!keep[i]) continue;
+        let near = Infinity;
+        for (let j = 0; j < this.pads.length; j++) {
+          if (j === i || !keep[j]) continue;
+          const d = Math.hypot(this.pads[i].x - this.pads[j].x, this.pads[i].z - this.pads[j].z);
+          if (d < near) near = d;
+        }
+        if (near < worstD) { worstD = near; worst = i; }
+      }
+      if (worst < 0) break;
+      keep[worst] = false;
+    }
+    const thinned = this.pads.filter((_, i) => keep[i]);
+    this.pads.length = 0;
+    for (const q of thinned) { q.index = this.pads.length; this.pads.push(q); }
 
     // Heights are sampled before pads influence the terrain, then pads flatten it.
     const saved = this.pads.splice(0);
