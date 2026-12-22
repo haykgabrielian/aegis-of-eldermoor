@@ -1,0 +1,295 @@
+import * as THREE from 'three';
+import type { LevelDef } from '../config/levels';
+import { Noise, lerp, smoothstep, clamp } from '../core/util';
+
+export interface Pad {
+  index: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Occupying tower (typed loosely to avoid a circular import). */
+  tower: unknown | null;
+}
+
+export interface BridgeSpan { i0: number; i1: number }
+
+export const ROAD_HALF = 2.2;
+export const WATER_Y = 0;
+
+/**
+ * Pure level data: the sampled road, river, build pads and the analytic
+ * terrain height function. Rendering reads from this; gameplay uses it for
+ * movement and placement.
+ */
+export class LevelMap {
+  readonly step = 0.5;
+  readonly n: number;
+  readonly length: number;
+  /** Road samples: x,z pairs. */
+  readonly px: Float32Array;
+  readonly pz: Float32Array;
+  readonly ph: Float32Array;
+  readonly riverX: Float32Array;
+  readonly riverZ: Float32Array;
+  readonly pads: Pad[] = [];
+  readonly bridges: BridgeSpan[] = [];
+  readonly castle: { x: number; y: number; z: number; yaw: number };
+  readonly spawn: { x: number; y: number; z: number; yaw: number };
+  readonly noise: Noise;
+
+  // scratch outputs of terrain()
+  tH = 0;
+  tDP = 0;
+  tDR = 0;
+  tIdx = 0;
+
+  constructor(readonly def: LevelDef) {
+    this.noise = new Noise(def.seed);
+
+    const curve = new THREE.CatmullRomCurve3(def.path.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+    const len = curve.getLength();
+    const count = Math.round(len / this.step);
+    const pts = curve.getSpacedPoints(count);
+    this.n = pts.length;
+    this.length = (this.n - 1) * this.step;
+    this.px = new Float32Array(this.n);
+    this.pz = new Float32Array(this.n);
+    this.ph = new Float32Array(this.n);
+    for (let i = 0; i < this.n; i++) {
+      this.px[i] = pts[i].x;
+      this.pz[i] = pts[i].z;
+    }
+
+    const rc = new THREE.CatmullRomCurve3(def.river.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+    const rp = rc.getSpacedPoints(260);
+    this.riverX = new Float32Array(rp.length);
+    this.riverZ = new Float32Array(rp.length);
+    rp.forEach((p, i) => {
+      this.riverX[i] = p.x;
+      this.riverZ[i] = p.z;
+    });
+
+    // Road heights: follow the smoothed macro terrain, hump over rivers.
+    const raw = new Float32Array(this.n);
+    for (let i = 0; i < this.n; i++) {
+      const dR = this.distToRiver(this.px[i], this.pz[i]);
+      raw[i] = Math.max(1.0, this.macro(this.px[i], this.pz[i], dR)) + 1.25 * (1 - smoothstep(2.5, 9, dR));
+    }
+    let a = raw, b = new Float32Array(this.n);
+    for (let pass = 0; pass < 5; pass++) {
+      for (let i = 0; i < this.n; i++) {
+        let s = 0, c = 0;
+        for (let k = -6; k <= 6; k++) {
+          const j = clamp(i + k, 0, this.n - 1);
+          s += a[j];
+          c++;
+        }
+        b[i] = s / c;
+      }
+      [a, b] = [b, a];
+    }
+    this.ph.set(a);
+
+    // Bridge spans.
+    let start = -1;
+    for (let i = 0; i < this.n; i++) {
+      const near = this.distToRiver(this.px[i], this.pz[i]) < 6.4;
+      if (near && start < 0) start = i;
+      if (!near && start >= 0) {
+        this.bridges.push({ i0: start, i1: i - 1 });
+        start = -1;
+      }
+    }
+
+    const e = this.n - 1;
+    const dx = this.px[e] - this.px[e - 4], dz = this.pz[e] - this.pz[e - 4];
+    const dl = Math.hypot(dx, dz);
+    const ux = dx / dl, uz = dz / dl;
+    this.castle = { x: this.px[e] + ux * 9.5, z: this.pz[e] + uz * 9.5, y: this.ph[e], yaw: Math.atan2(-ux, -uz) };
+    const sx = this.px[4] - this.px[0], sz = this.pz[4] - this.pz[0];
+    this.spawn = { x: this.px[0], z: this.pz[0], y: this.ph[0], yaw: Math.atan2(sx, sz) };
+
+    this.generatePads();
+  }
+
+  private macro(x: number, z: number, dR: number): number {
+    const m = 1.2 + 5.6 * this.noise.fbm(x * 0.018, z * 0.018, 3);
+    return lerp(0.6, m, smoothstep(5, 22, dR));
+  }
+
+  distToRiver(x: number, z: number): number {
+    const rx = this.riverX, rz = this.riverZ;
+    let best = 1e9;
+    for (let i = 0; i < rx.length - 1; i++) {
+      const ax = rx[i], az = rz[i];
+      const bx = rx[i + 1] - ax, bz = rz[i + 1] - az;
+      const t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz), 0, 1);
+      const dx = x - ax - bx * t, dz = z - az - bz * t;
+      const d = dx * dx + dz * dz;
+      if (d < best) best = d;
+    }
+    return Math.sqrt(best);
+  }
+
+  /** Distance to the road centre line; nearest sample index in tIdx. */
+  distToPath(x: number, z: number): number {
+    const px = this.px, pz = this.pz;
+    let best = 1e9, bi = 0;
+    for (let i = 0; i < this.n; i += 2) {
+      const dx = x - px[i], dz = z - pz[i];
+      const d = dx * dx + dz * dz;
+      if (d < best) {
+        best = d;
+        bi = i;
+      }
+    }
+    this.tIdx = bi;
+    return Math.sqrt(best);
+  }
+
+  /** Full terrain sample. Fills tH (height), tDP (road distance), tDR (river distance). */
+  terrain(x: number, z: number): number {
+    const dR = this.distToRiver(x, z);
+    const dP = this.distToPath(x, z);
+    const idx = this.tIdx;
+    const nz = this.noise;
+    // wind-blown dune ridges on top of the broad terrain
+    const d1 = nz.fbm(x * 0.03 + z * 0.012, z * 0.046, 2);
+    const ridge = 1 - Math.abs(2 * d1 - 1);
+    const biome = this.def.biome;
+    let h = this.macro(x, z, dR);
+    if (biome === 'desert') h += ridge * ridge * 2.8 * smoothstep(7, 20, dR) - 0.9 + (nz.n2(x * 0.2, z * 0.2) - 0.5) * 0.3;
+    else if (biome === 'jungle') h += (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 2.2;
+    else if (biome === 'graveyard') h = h * 0.6 + 0.5 + (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.2;
+    else if (biome === 'volcano') h += (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.7 + ridge * ridge * ridge * 4.5 * smoothstep(9, 24, dP) * smoothstep(7, 20, dR);
+    // gorge: flat floor around the road, stepped walls up to a mesa
+    else if (biome === 'canyon') h = h * 0.35 + 0.8 + (7 * smoothstep(13.5, 18, dP) + 5 * smoothstep(22, 26, dP) + ridge * 2.2 * smoothstep(18, 30, dP)) * smoothstep(7, 14, dR) + (nz.n2(x * 0.3, z * 0.3) - 0.5) * 0.4;
+    // floating isles: land only near the road and on scattered islets, void elsewhere
+    else if (biome === 'sky' || biome === 'void') {
+      h = h * 0.5 + 1.6 + (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.6;
+      const land = Math.max(1 - smoothstep(14.5, 19, dP + (nz.n2(x * 0.12, z * 0.12) - 0.5) * 7), smoothstep(0.64, 0.7, nz.fbm(x * 0.028 + 40, z * 0.028 + 9, 2)) * smoothstep(26, 34, dP));
+      h = lerp(-7, h, land);
+    }
+    // crags rising between the switchbacks
+    else h += (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.7 + ridge * ridge * ridge * 9 * smoothstep(8, 22, dP) * smoothstep(7, 20, dR);
+
+    const r = Math.hypot(x, z);
+    const peaks = biome === 'mountain';
+    const mt = biome === 'sky' || biome === 'void' ? 0 : smoothstep(peaks ? 70 : 82, peaks ? 112 : 124, r);
+    if (mt > 0) h += mt * mt * ((peaks ? 30 : 18) + (peaks ? 46 : 34) * nz.fbm(x * 0.035 + 7, z * 0.035 + 3, 3)) * smoothstep(4, 30, dR);
+
+    h = lerp(this.ph[idx], h, smoothstep(2.6, 9.5, dP));
+
+    const c = this.castle;
+    const dC = Math.hypot(x - c.x, z - c.z);
+    if (dC < 22) h = lerp(c.y, h, smoothstep(12.5, 22, dC));
+
+    const s = this.spawn;
+    const dS = Math.hypot(x - s.x, z - s.z);
+    if (dS < 13) h = lerp(s.y, h, smoothstep(6, 13, dS));
+
+    for (const p of this.pads) {
+      const dx = x - p.x, dz = z - p.z;
+      if (dx > 4.8 || dx < -4.8 || dz > 4.8 || dz < -4.8) continue;
+      const d = Math.hypot(dx, dz);
+      if (d < 4.8) h = lerp(p.y, h, smoothstep(2.4, 4.8, d));
+    }
+
+    h = lerp(-2.4, h, smoothstep(2.0, 6.6, dR));
+
+    this.tH = h;
+    this.tDP = dP;
+    this.tDR = dR;
+    this.tIdx = idx;
+    return h;
+  }
+
+  heightAt(x: number, z: number): number {
+    return this.terrain(x, z);
+  }
+
+  /** Position on the road at travelled distance `dist` with a sideways offset. Returns yaw. */
+  pathPos(dist: number, lateral: number, out: THREE.Vector3): number {
+    const f = clamp(dist / this.step, 0, this.n - 1.001);
+    const i = Math.floor(f), t = f - i;
+    const x = lerp(this.px[i], this.px[i + 1], t), z = lerp(this.pz[i], this.pz[i + 1], t);
+    const i0 = Math.max(0, i - 2), i1 = Math.min(this.n - 1, i + 3);
+    let tx = this.px[i1] - this.px[i0], tz = this.pz[i1] - this.pz[i0];
+    const tl = Math.hypot(tx, tz) || 1;
+    tx /= tl;
+    tz /= tl;
+    out.set(x + tz * lateral, lerp(this.ph[i], this.ph[i + 1], t), z - tx * lateral);
+    return Math.atan2(tx, tz);
+  }
+
+  private generatePads() {
+    const tmp = new THREE.Vector3();
+    const c = this.castle, s = this.spawn;
+    const ok = (x: number, z: number, gap: number) => {
+      if (Math.abs(x) > 74 || Math.abs(z) > 74) return false;
+      if (this.distToPath(x, z) < 4.9) return false;
+      if (this.distToRiver(x, z) < 9.5) return false;
+      if (Math.hypot(x - c.x, z - c.z) < 15.5) return false;
+      if (Math.hypot(x - s.x, z - s.z) < 9) return false;
+      return !this.pads.some((p) => Math.hypot(p.x - x, p.z - z) < gap);
+    };
+    /** Length of road within typical tower reach of a point. */
+    const cover = (x: number, z: number) => {
+      let n = 0;
+      for (let i = 0; i < this.n; i++) {
+        const dx = this.px[i] - x, dz = this.pz[i] - z;
+        if (dx * dx + dz * dz < 132) n++;
+      }
+      return n * this.step;
+    };
+    const add = (x: number, z: number) => this.pads.push({ index: this.pads.length, x, y: 0, z, tower: null });
+
+    // 1. Prime spots: the positions that see the most road (inside bends, between two legs of
+    //    the route). Few and well separated, so finding and holding them is a real decision.
+    const cands: { x: number; z: number; v: number }[] = [];
+    for (let d = 14; d < this.length - 10; d += 2.5)
+      for (const side of [1, -1])
+        for (const lat of [5.6, 8.5, 11.5]) {
+          this.pathPos(d, lat * side, tmp);
+          if (ok(tmp.x, tmp.z, 0)) cands.push({ x: tmp.x, z: tmp.z, v: cover(tmp.x, tmp.z) });
+        }
+    cands.sort((p, q) => q.v - p.v);
+    const primes = Math.round(this.length / 50);
+    for (const k of cands) {
+      if (this.pads.length >= primes) break;
+      if (ok(k.x, k.z, 17)) add(k.x, k.z);
+    }
+
+    // 2. Ordinary spots along the road, alternating sides; every third one sits further back,
+    //    trading road coverage for safety from the boss's stun.
+    let k = 0;
+    for (let d = 12; d < this.length - 9; d += 8.6, k++) {
+      const order = k % 2 === 0 ? [1, -1] : [-1, 1];
+      const lat = k % 3 === 2 ? 8.8 : 5.4;
+      for (const side of order) {
+        this.pathPos(d, lat * side, tmp);
+        if (!ok(tmp.x, tmp.z, 6.2)) continue;
+        add(tmp.x, tmp.z);
+        break;
+      }
+    }
+    // 3. Sky watch: flyers ignore the road and cross straight from portal to citadel, so make
+    //    sure that line has build spots within reach even where the road swings wide of it.
+    const lx = c.x - s.x, lz = c.z - s.z, ll = Math.hypot(lx, lz) || 1;
+    for (const t of [0.38, 0.58, 0.78]) {
+      const bx = s.x + lx * t, bz = s.z + lz * t;
+      if (this.pads.some((p) => Math.hypot(p.x - bx, p.z - bz) < 8)) continue;
+      for (const off of [0, 5, -5, 9, -9]) {
+        const x = bx - (lz / ll) * off, z = bz + (lx / ll) * off;
+        if (!ok(x, z, 6.2)) continue;
+        add(x, z);
+        break;
+      }
+    }
+
+    // Heights are sampled before pads influence the terrain, then pads flatten it.
+    const saved = this.pads.splice(0);
+    for (const p of saved) p.y = this.terrain(p.x, p.z) + 0.05;
+    this.pads.push(...saved);
+  }
+}

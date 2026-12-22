@@ -1,0 +1,12 @@
+# dependencies and build output (recreate with npm install / npm run build)
+node_modules/
+dist/
+
+# local machine and editor files
+.DS_Store
+*.log
+.vscode/
+.idea/
+
+# Claude Code per-user settings
+.claude/settings.local.json

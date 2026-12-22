@@ -1,0 +1,18 @@
+---
+name: web-delivery
+description: Rules for shipping this game as a web page - load time, bundle size, browser support, fonts, favicon, GPU context loss and hosting. Use when changing index.html, build config, dependencies or assets. Subordinate to game-optimization.
+---
+
+# Web delivery
+
+1. **Runs from static files.** `npm run build` produces `dist/`; no server code, no engine install. Asset paths are relative (`base: './'` in `vite.config.ts`), so `dist/` works from a domain root or any sub-folder. Keep every URL in `index.html` relative.
+2. **Small download:** JS under 200 kB gzipped, CSS under 10 kB gzipped, only the font subsets used, no image or audio files (models, icons and sound are generated at run time).
+3. **Fast start:** loading text paints first, then the world builds; a level builds in under 250 ms.
+4. **One dependency** at run time (three.js). A new dependency needs a size and need justification.
+5. **Browser support:** current Chrome, Edge, Firefox and Safari with WebGL 2. Feature-detect anything newer.
+6. **Survive GPU context loss:** handle `webglcontextlost` and reload on restore.
+7. **Pixel ratio capped at 2** with dynamic resolution, so 4K and Retina screens do not melt laptops.
+8. **Tab hidden means paused rendering** (requestAnimationFrame) and a clamped time step on return.
+9. **Identity:** title, favicon (the crest) and theme colour are set in `index.html`.
+10. **Saved data** lives in localStorage under `aegis.*` keys and tolerates missing or old fields.
+11. **Not supported yet:** touch-only devices (no pinch zoom or tap-to-place flow). Say so rather than implying mobile works.

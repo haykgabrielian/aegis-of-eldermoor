@@ -1,0 +1,740 @@
+import * as THREE from 'three';
+import { World, ShadowQuality } from '../render/World';
+import { Environment } from '../render/Environment';
+import { Particles } from '../render/Particles';
+import { Fx, C } from '../render/Fx';
+import { CameraRig, View } from '../render/CameraRig';
+import { buildTowerModel, TowerModel } from '../render/towerModels';
+import { TowerBatch } from '../render/TowerBatch';
+
+/** Players who ask their system for less motion get no camera shake. */
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
+import { AudioEngine } from '../audio/AudioEngine';
+import { LEVELS, LevelDef, TOTAL_WAVES } from '../config/levels';
+import { WAVES, WaveDef, waveHpMul, waveGoldMul, waveClearBonus } from '../config/waves';
+import { TOWERS, TowerId, TOWER_ORDER, DamageType, Priority, PRIORITIES } from '../config/towers';
+import type { EnemyId } from '../config/enemies';
+import { LevelMap, Pad, WATER_Y } from './LevelMap';
+import { EnemySystem, Enemy } from './Enemies';
+import { ProjectileSystem } from './Projectiles';
+import { Tower } from './Towers';
+import { loadJSON, saveJSON } from '../core/util';
+
+export type Phase = 'menu' | 'intro' | 'prep' | 'wave' | 'won' | 'lost';
+
+export interface Settings {
+  master: number;
+  music: number;
+  sfx: number;
+  shadows: ShadowQuality;
+  bloom: boolean;
+  cinematic: boolean;
+  dmgNumbers: boolean;
+  adaptive?: boolean;
+}
+
+export interface UIHooks {
+  damageText(x: number, y: number, z: number, amount: number, type: DamageType, eff: number): void;
+  goldText(x: number, y: number, z: number, amount: number): void;
+  toast(msg: string, kind?: 'good' | 'bad' | 'info'): void;
+  banner(title: string, sub: string, kind?: 'wave' | 'boss' | 'clear'): void;
+  selectionChanged(): void;
+  phaseChanged(): void;
+  castleHit(): void;
+  hint(what: 'gold' | 'build'): void;
+}
+
+interface Spawn { t: number; type: EnemyId; hp: number }
+
+const noHooks: UIHooks = { damageText() {}, goldText() {}, toast() {}, banner() {}, selectionChanged() {}, phaseChanged() {}, castleHit() {}, hint() {} };
+
+/** Terrain-draped range indicator. */
+class RangeRing {
+  readonly group = new THREE.Group();
+  private fill: THREE.Mesh;
+  private edge: THREE.Mesh;
+  private key = '';
+  private static SEG = 64;
+  private static RINGS = 5;
+
+  constructor() {
+    const S = RangeRing.SEG, R = RangeRing.RINGS;
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array((R * S + 1) * 3), 3));
+    const idx: number[] = [];
+    for (let s = 0; s < S; s++) idx.push(0, 1 + ((s + 1) % S), 1 + s);
+    for (let r = 0; r < R - 1; r++)
+      for (let s = 0; s < S; s++) {
+        const a = 1 + r * S + s, b = 1 + r * S + ((s + 1) % S), c = a + S, d = b + S;
+        idx.push(a, b, c, b, d, c);
+      }
+    fg.setIndex(idx);
+    this.fill = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(S * 2 * 3), 3));
+    const ei: number[] = [];
+    for (let s = 0; s < S; s++) {
+      const a = s * 2, b = ((s + 1) % S) * 2;
+      ei.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+    eg.setIndex(ei);
+    this.edge = new THREE.Mesh(eg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    this.fill.frustumCulled = this.edge.frustumCulled = false;
+    this.fill.renderOrder = 5;
+    this.edge.renderOrder = 6;
+    this.group.add(this.fill, this.edge);
+    this.group.visible = false;
+  }
+
+  show(map: LevelMap, x: number, z: number, r: number, color: number) {
+    this.group.visible = true;
+    (this.fill.material as THREE.MeshBasicMaterial).color.setHex(color);
+    (this.edge.material as THREE.MeshBasicMaterial).color.setHex(color);
+    const key = `${x.toFixed(1)},${z.toFixed(1)},${r}`;
+    if (key === this.key) return;
+    this.key = key;
+    const S = RangeRing.SEG, R = RangeRing.RINGS;
+    const fp = this.fill.geometry.attributes.position as THREE.BufferAttribute;
+    const ep = this.edge.geometry.attributes.position as THREE.BufferAttribute;
+    const h = (px: number, pz: number) => Math.max(WATER_Y, map.heightAt(px, pz)) + 0.22;
+    fp.setXYZ(0, x, h(x, z), z);
+    for (let ri = 0; ri < R; ri++) {
+      const rr = (r * (ri + 1)) / R;
+      for (let s = 0; s < S; s++) {
+        const a = (s / S) * Math.PI * 2;
+        const px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
+        const y = h(px, pz);
+        fp.setXYZ(1 + ri * S + s, px, y, pz);
+        if (ri === R - 1) {
+          ep.setXYZ(s * 2, px, y + 0.05, pz);
+          ep.setXYZ(s * 2 + 1, x + Math.cos(a) * (rr - 0.28), y + 0.05, z + Math.sin(a) * (rr - 0.28));
+        }
+      }
+    }
+    fp.needsUpdate = ep.needsUpdate = true;
+  }
+  hide() {
+    this.group.visible = false;
+  }
+}
+
+export class Game {
+  readonly world: World;
+  readonly cam: CameraRig;
+  readonly audio = new AudioEngine();
+  readonly particles: Particles;
+  readonly fx: Fx;
+  readonly enemies: EnemySystem;
+  readonly projectiles: ProjectileSystem;
+  readonly towers: Tower[] = [];
+  readonly towerGroup = new THREE.Group();
+  readonly towerBatch = new TowerBatch();
+  map!: LevelMap;
+  env!: Environment;
+  level!: LevelDef;
+  levelIndex = 0;
+
+  phase: Phase = 'menu';
+  attract = true;
+  paused = false;
+  speed = 1;
+  time = 0;
+  realTime = 0;
+  gold = 0;
+  lives = 0;
+  maxLives = 0;
+  /** Number of waves started so far (0 before the first). */
+  wave = 0;
+  private spawnQ: Spawn[] = [];
+  private waveT = 0;
+  private attractT = 0;
+  stats = { kills: 0, earned: 0, built: 0, leaked: 0, time: 0 };
+
+  selectedTower: Tower | null = null;
+  selectedEnemy: Enemy | null = null;
+  placing: TowerId | null = null;
+  private hoverPad: Pad | null = null;
+  hooks: UIHooks = noHooks;
+  settings: Settings;
+  progress: Record<string, number>;
+
+  private ring = new RangeRing();
+  private ghosts = new Map<TowerId, TowerModel>();
+  private ghost: TowerModel | null = null;
+  private ghostOk = new THREE.MeshBasicMaterial({ color: 0x7dffa0, transparent: true, opacity: 0.45, depthWrite: false });
+  private ghostBad = new THREE.MeshBasicMaterial({ color: 0xff5a4a, transparent: true, opacity: 0.4, depthWrite: false });
+  private selRing: THREE.Mesh;
+  private smokeT = 0;
+  private torchT = 0;
+  private _v = new THREE.Vector3();
+  private _s = new THREE.Sphere();
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.settings = loadJSON<Settings>('aegis.settings', { master: 0.8, music: 0.55, sfx: 0.8, shadows: 'low', bloom: true, cinematic: true, dmgNumbers: true });
+    this.progress = loadJSON<Record<string, number>>('aegis.progress', {});
+    this.world = new World(canvas);
+    this.cam = new CameraRig(this.world.camera, canvas);
+    this.particles = new Particles(this.world.pointScale);
+    this.fx = new Fx(this.particles);
+    this.enemies = new EnemySystem(this);
+    this.projectiles = new ProjectileSystem(this);
+    this.ghostOk.userData.shared = this.ghostBad.userData.shared = true;
+
+    const rg = new THREE.RingGeometry(0.82, 1, 32);
+    rg.rotateX(-Math.PI / 2);
+    this.selRing = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.9, 0.6), transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    this.selRing.visible = false;
+
+    this.world.scene.add(this.towerGroup, this.towerBatch.group, this.enemies.group, this.projectiles.group, this.particles.group, this.fx.group, this.ring.group, this.selRing);
+
+    this.cam.onClick = (ray, button, shift) => this.click(ray, button, shift);
+    this.cam.onHover = (ray) => this.hover(ray);
+    this.applySettings();
+  }
+
+  applySettings() {
+    const s = this.settings;
+    this.audio.setVolumes(s.master, s.sfx, s.music);
+    this.world.setShadows(s.shadows);
+    this.world.setBloom(s.bloom);
+    this.world.setAdaptive(s.adaptive !== false);
+    saveJSON('aegis.settings', s);
+  }
+
+  // ------------------------------------------------------------ level flow
+  private buildLevel(index: number) {
+    this.clearLevel();
+    this.levelIndex = index;
+    this.level = LEVELS[index];
+    this.map = new LevelMap(this.level);
+    this.env = new Environment(this.map, this.level.palette);
+    this.world.scene.add(this.env.group);
+    this.world.applyPalette(this.level.palette);
+    this.cam.heightAt = (x, z) => this.map.heightAt(x, z);
+    const b = this.level.biome;
+    this.audio.setAmbient(b === 'jungle' ? 'jungle' : b === 'graveyard' || b === 'sky' || b === 'void' ? 'snow' : this.level.ambient);
+  }
+
+  private clearLevel() {
+    for (const t of this.towers) t.dispose();
+    this.towers.length = 0;
+    this.enemies.clear();
+    this.projectiles.clear();
+    this.fx.clear();
+    this.env?.dispose();
+    this.selectedTower = null;
+    this.selectedEnemy = null;
+    this.setPlacing(null);
+    this.ring.hide();
+    this.selRing.visible = false;
+    this.spawnQ.length = 0;
+  }
+
+  homeView(): View {
+    return { x: 0, z: 2, yaw: this.level.camYaw, pitch: 0.92, dist: 104 };
+  }
+
+  /** Menu backdrop: a self-playing battle on the chosen map. */
+  startAttract(index = 0) {
+    this.buildLevel(index);
+    this.attract = true;
+    this.phase = 'menu';
+    this.paused = false;
+    this.speed = 1;
+    this.gold = 0;
+    this.lives = this.maxLives = 20;
+    this.wave = 0;
+    const order: TowerId[] = ['archer', 'cannon', 'ice', 'magic', 'lightning', 'poison', 'archer', 'magic'];
+    let k = 0;
+    this.map.pads.forEach((p, i) => {
+      if (i % 2) return;
+      const t = new Tower(this, order[k++ % order.length], p);
+      if (k % 3 === 0) t.upgrade();
+      if (k % 5 === 0) {
+        t.upgrade();
+        t.upgrade();
+      }
+      this.towers.push(t);
+    });
+    this.env.refreshPadRings();
+    this.cam.enabled = false;
+    this.cam.autoOrbit = true;
+    const c = this.map.castle;
+    this.cam.setView({ x: c.x * 0.25, z: c.z * 0.25, yaw: this.level.camYaw + 0.4, pitch: 0.5, dist: 78 }, true);
+    this.audio.setMusic('menu');
+    this.hooks.phaseChanged();
+  }
+
+  startLevel(index: number) {
+    this.buildLevel(index);
+    this.attract = false;
+    this.paused = false;
+    this.speed = 1;
+    this.gold = this.level.startGold;
+    this.lives = this.maxLives = this.level.lives;
+    this.wave = 0;
+    this.waveT = 0;
+    this.time = 0;
+    this.stats = { kills: 0, earned: 0, built: 0, leaked: 0, time: 0 };
+    this.env.refreshPadRings();
+    this.cam.autoOrbit = false;
+    this.cam.enabled = true;
+    this.audio.setMusic('calm');
+    this.phase = 'intro';
+
+    const m = this.map, s = m.spawn, c = m.castle;
+    const mid = new THREE.Vector3();
+    m.pathPos(m.length * 0.5, 0, mid);
+    this.cam.setView({ x: s.x, z: s.z, yaw: s.yaw + Math.PI + 0.5, pitch: 0.34, dist: 30 }, true);
+    this.audio.play('whoosh');
+    this.cam.play(
+      [
+        { view: { x: mid.x, z: mid.z, yaw: this.level.camYaw + 0.9, pitch: 0.55, dist: 58 }, dur: 2.3 },
+        { view: { x: c.x, z: c.z, yaw: c.yaw + 0.55, pitch: 0.36, dist: 36 }, dur: 2.2, hold: 0.5 },
+        { view: this.homeView(), dur: 2.0 },
+      ],
+      () => {
+        if (this.phase !== 'intro') return;
+        this.phase = 'prep';
+        this.hooks.phaseChanged();
+        this.hooks.banner(this.level.name, 'Build your defenses, then call the first wave', 'wave');
+      },
+    );
+    this.hooks.phaseChanged();
+  }
+
+  get nextWave(): WaveDef | null {
+    return this.wave < TOTAL_WAVES ? WAVES[this.wave] : null;
+  }
+  get currentWave(): WaveDef | null {
+    return this.wave > 0 ? WAVES[this.wave - 1] : null;
+  }
+  get enemiesLeft() {
+    return this.enemies.aliveCount + this.spawnQ.length;
+  }
+
+  startWave() {
+    if (this.phase !== 'prep' || this.paused) return;
+    const w = this.wave, def = WAVES[w];
+    this.wave++;
+    this.phase = 'wave';
+    this.waveT = 0;
+    const base = waveHpMul(w) * this.level.hpMul;
+    this.spawnQ.length = 0;
+    for (const grp of def.groups) for (let k = 0; k < grp.count; k++) this.spawnQ.push({ t: (grp.delay ?? 0) + k * grp.gap + 1.2, type: grp.type, hp: base * (grp.hp ?? 1) });
+    this.spawnQ.sort((a, b) => a.t - b.t);
+    const boss = def.special === 'boss' || def.special === 'final';
+    this.audio.play('horn');
+    this.audio.setMusic(boss ? 'boss' : 'battle');
+    this.hooks.banner(`Wave ${this.wave}`, def.name, boss ? 'boss' : 'wave');
+    if (def.hint) this.hooks.toast(def.hint, 'info');
+    if (this.settings.cinematic && (def.special || w === 0)) {
+      const s = this.map.spawn, back = { ...this.cam.goal };
+      this.cam.play([
+        { view: { x: s.x, z: s.z, yaw: s.yaw + Math.PI - 0.6, pitch: 0.42, dist: 34 }, dur: 1.3, hold: 1.5 },
+        { view: back, dur: 1.2 },
+      ]);
+    }
+    this.hooks.phaseChanged();
+  }
+
+  private waveCleared() {
+    const bonus = waveClearBonus(this.wave - 1);
+    this.gold += bonus;
+    this.stats.earned += bonus;
+    if (this.wave >= TOTAL_WAVES) {
+      this.phase = 'won';
+      const frac = this.lives / this.maxLives;
+      const stars = frac >= 0.9 ? 3 : frac >= 0.5 ? 2 : 1;
+      this.progress[this.level.id] = Math.max(this.progress[this.level.id] ?? 0, stars);
+      saveJSON('aegis.progress', this.progress);
+      this.audio.setMusic('calm');
+      this.audio.play('victory');
+      this.setPlacing(null);
+      const c = this.map.castle;
+      this.cam.play([{ view: { x: c.x, z: c.z, yaw: c.yaw + 0.4, pitch: 0.4, dist: 44 }, dur: 2.5 }]);
+      this.cam.autoOrbit = true;
+    } else {
+      this.phase = 'prep';
+      this.audio.setMusic('calm');
+      this.audio.play('waveClear');
+      this.hooks.banner('Wave Cleared', `+${bonus} gold`, 'clear');
+    }
+    this.hooks.phaseChanged();
+  }
+
+  get stars() {
+    const f = this.lives / this.maxLives;
+    return f >= 0.9 ? 3 : f >= 0.5 ? 2 : 1;
+  }
+
+  onKill(e: Enemy) {
+    if (this.selectedEnemy === e) this.selectEnemy(null);
+    if (this.attract) return;
+    this.gold += e.gold;
+    this.stats.earned += e.gold;
+    this.stats.kills++;
+    this.hooks.goldText(e.pos.x, e.topY + 0.4, e.pos.z, e.gold);
+    this.fx.coins(e.pos.x, e.aimY, e.pos.z, Math.min(12, 2 + Math.round(e.gold / 8)));
+    this.audio.play('coin');
+  }
+
+  onLeak(e: Enemy) {
+    if (this.selectedEnemy === e) this.selectEnemy(null);
+    const g = this.env.gatePos;
+    this.fx.burst(true, g.x, g.y, g.z, 10, 4, 0.5, 0.6, 0.05, C.portal, C.red);
+    if (this.attract || this.phase === 'lost' || this.phase === 'won') return;
+    this.lives = Math.max(0, this.lives - e.def.damage);
+    this.stats.leaked++;
+    this.fx.castleHit(g.x, g.y + 1, g.z);
+    this.audio.play('castleHit');
+    this.hooks.castleHit();
+    if (this.lives <= 0) {
+      this.phase = 'lost';
+      this.setPlacing(null);
+      this.audio.setMusic('off');
+      this.audio.play('defeat');
+      const c = this.map.castle;
+      this.fx.explosion(c.x, c.y + 6, c.z, 9);
+      this.cam.play([{ view: { x: c.x, z: c.z, yaw: c.yaw + 0.5, pitch: 0.45, dist: 42 }, dur: 2.2 }]);
+      this.cam.autoOrbit = true;
+      this.hooks.phaseChanged();
+    }
+  }
+
+  // --------------------------------------------------------------- actions
+  setPlacing(id: TowerId | null) {
+    if (id && (this.phase === 'won' || this.phase === 'lost' || this.phase === 'menu')) return;
+    this.placing = id;
+    if (this.ghost) this.ghost.root.removeFromParent();
+    this.ghost = null;
+    if (id) {
+      if (this.selectedTower || this.selectedEnemy) {
+        this.selectedTower = null;
+        this.selectedEnemy = null;
+      }
+      let g = this.ghosts.get(id);
+      if (!g) {
+        g = buildTowerModel(id, 1);
+        g.root.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) {
+            const old = m.material as THREE.Material;
+            if (!old.userData.shared) old.dispose();
+            m.material = this.ghostOk;
+            m.castShadow = m.receiveShadow = false;
+          }
+        });
+        this.ghosts.set(id, g);
+      }
+      this.ghost = g;
+      g.root.visible = false;
+      this.world.scene.add(g.root);
+    } else this.ring.hide();
+    this.env?.showPadRings(!!id);
+    this.hooks.selectionChanged();
+    this.refreshRing();
+  }
+
+  build(id: TowerId, pad: Pad): boolean {
+    const cost = TOWERS[id].levels[0].cost;
+    if (pad.tower) return false;
+    if (this.gold < cost) {
+      this.audio.play('error');
+      this.hooks.hint('gold');
+      return false;
+    }
+    this.gold -= cost;
+    const t = new Tower(this, id, pad);
+    this.towers.push(t);
+    this.stats.built++;
+    this.fx.buildPoof(t.x, t.y, t.z);
+    this.audio.play('build');
+    this.env.refreshPadRings();
+    return true;
+  }
+
+  upgradeSelected() {
+    const t = this.selectedTower;
+    if (!t || !t.next) return;
+    if (this.gold < t.next.cost) {
+      this.audio.play('error');
+      this.hooks.hint('gold');
+      return;
+    }
+    this.gold -= t.next.cost;
+    t.upgrade();
+    this.fx.upgradeFx(t.x, t.y, t.z, t.model.height);
+    this.audio.play('upgrade');
+    this.hooks.selectionChanged();
+    this.refreshRing();
+  }
+
+  sellSelected() {
+    const t = this.selectedTower;
+    if (!t) return;
+    const v = t.sellValue;
+    this.gold += v;
+    this.hooks.goldText(t.x, t.y + 3, t.z, v);
+    this.fx.buildPoof(t.x, t.y, t.z);
+    this.fx.coins(t.x, t.y + 2, t.z, 10);
+    this.audio.play('sell');
+    t.dispose();
+    this.towers.splice(this.towers.indexOf(t), 1);
+    this.selectedTower = null;
+    this.env.refreshPadRings();
+    this.hooks.selectionChanged();
+    this.refreshRing();
+  }
+
+  setPriority(p: Priority) {
+    if (!this.selectedTower) return;
+    this.selectedTower.priority = p;
+    this.selectedTower.target = null;
+    this.hooks.selectionChanged();
+  }
+  cyclePriority() {
+    const t = this.selectedTower;
+    if (!t) return;
+    const i = PRIORITIES.findIndex((p) => p.id === t.priority);
+    this.setPriority(PRIORITIES[(i + 1) % PRIORITIES.length].id);
+  }
+
+  selectTower(t: Tower | null) {
+    this.selectedTower = t;
+    this.selectedEnemy = null;
+    if (t) this.audio.play('select');
+    this.hooks.selectionChanged();
+    this.refreshRing();
+  }
+  selectEnemy(e: Enemy | null) {
+    this.selectedEnemy = e;
+    if (e) {
+      this.selectedTower = null;
+      this.audio.play('select');
+    }
+    this.hooks.selectionChanged();
+    this.refreshRing();
+  }
+  focusSelection() {
+    if (this.selectedTower) this.cam.focus(this.selectedTower.x, this.selectedTower.z, 42);
+    else if (this.selectedEnemy) this.cam.focus(this.selectedEnemy.pos.x, this.selectedEnemy.pos.z, 36);
+    else this.cam.setView(this.homeView());
+  }
+
+  togglePause(v?: boolean) {
+    if (this.phase === 'menu' || this.phase === 'won' || this.phase === 'lost') return;
+    this.paused = v ?? !this.paused;
+    this.hooks.phaseChanged();
+  }
+  setSpeed(s: number) {
+    this.speed = s;
+    this.hooks.phaseChanged();
+  }
+
+  private refreshRing() {
+    const t = this.selectedTower;
+    if (this.placing) return;
+    if (t) this.ring.show(this.map, t.x, t.z, t.stats.range, 0xffe6a0);
+    else this.ring.hide();
+  }
+
+  // ----------------------------------------------------------------- input
+  private padUnder(ray: THREE.Ray, occupied: boolean | null): Pad | null {
+    let best: Pad | null = null, bd = 1e9;
+    for (const p of this.map.pads) {
+      if (occupied !== null && !!p.tower !== occupied) continue;
+      const tall = p.tower ? (p.tower as Tower).model.height : 0;
+      // test a few spheres up the tower so clicking anywhere on it works
+      for (let h = 0.4; h <= Math.max(0.4, tall); h += 1.6) {
+        this._s.center.set(p.x, p.y + h, p.z);
+        this._s.radius = p.tower ? 1.7 : 2.3;
+        if (ray.intersectsSphere(this._s)) {
+          const d = ray.origin.distanceToSquared(this._s.center);
+          if (d < bd) {
+            bd = d;
+            best = p;
+          }
+          break;
+        }
+      }
+    }
+    return best;
+  }
+
+  private groundPoint(ray: THREE.Ray, out: THREE.Vector3): boolean {
+    let prev = 0;
+    for (let t = 4; t < 400; t += 3) {
+      ray.at(t, out);
+      if (out.y < this.map.heightAt(out.x, out.z)) {
+        let lo = prev, hi = t;
+        for (let i = 0; i < 6; i++) {
+          const mid = (lo + hi) / 2;
+          ray.at(mid, out);
+          if (out.y < this.map.heightAt(out.x, out.z)) hi = mid;
+          else lo = mid;
+        }
+        ray.at(hi, out);
+        return true;
+      }
+      prev = t;
+    }
+    return false;
+  }
+
+  private hoverT = 0;
+  private hover(ray: THREE.Ray) {
+    if (this.attract || !this.map) return;
+    const canvas = this.world.canvas;
+    if (this.placing && this.ghost) {
+      const def = TOWERS[this.placing];
+      const pad = this.padUnder(ray, null);
+      this.hoverPad = pad;
+      const g = this.ghost;
+      let ok = false;
+      if (pad) {
+        ok = !pad.tower && this.gold >= def.levels[0].cost;
+        g.root.visible = !pad.tower;
+        g.root.position.set(pad.x, pad.y + 0.34, pad.z);
+        this.ring.show(this.map, pad.x, pad.z, def.levels[0].range, ok ? 0x8dffb0 : 0xff6a5a);
+      } else if (this.realTime - this.hoverT > 0.03 && this.groundPoint(ray, this._v)) {
+        this.hoverT = this.realTime;
+        g.root.visible = true;
+        g.root.position.copy(this._v);
+        this.ring.show(this.map, Math.round(this._v.x * 2) / 2, Math.round(this._v.z * 2) / 2, def.levels[0].range, 0xff6a5a);
+      }
+      const mat = ok ? this.ghostOk : this.ghostBad;
+      g.root.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = mat;
+      });
+      canvas.style.cursor = pad && ok ? 'pointer' : 'not-allowed';
+      return;
+    }
+    const over = this.padUnder(ray, true) || this.enemies.pick(ray) || this.padUnder(ray, false);
+    canvas.style.cursor = over ? 'pointer' : 'default';
+  }
+
+  private click(ray: THREE.Ray, button: number, shift: boolean) {
+    if (this.attract || this.phase === 'menu' || this.phase === 'intro') return;
+    if (button === 2) {
+      if (this.placing) this.setPlacing(null);
+      else if (this.selectedTower || this.selectedEnemy) this.selectTower(null);
+      return;
+    }
+    if (button !== 0) return;
+    if (this.phase === 'won' || this.phase === 'lost') return;
+    if (this.placing) {
+      const pad = this.padUnder(ray, null);
+      if (pad && !pad.tower) {
+        const id = this.placing;
+        if (this.build(id, pad) && !shift) {
+          this.setPlacing(null);
+          this.selectTower(pad.tower as Tower);
+        }
+      } else if (pad?.tower) {
+        this.setPlacing(null);
+        this.selectTower(pad.tower as Tower);
+      } else this.audio.play('error');
+      return;
+    }
+    const tp = this.padUnder(ray, true);
+    if (tp) return this.selectTower(tp.tower as Tower);
+    const e = this.enemies.pick(ray);
+    if (e) return this.selectEnemy(e);
+    const fp = this.padUnder(ray, false);
+    if (fp) {
+      this.selectTower(null);
+      this.hooks.hint('build');
+      this.audio.play('click');
+      return;
+    }
+    if (this.selectedTower || this.selectedEnemy) this.selectTower(null);
+  }
+
+  // ------------------------------------------------------------------ loop
+  private sim(dt: number) {
+    this.time += dt;
+    if (this.phase === 'wave') {
+      this.stats.time += dt;
+      this.waveT += dt;
+      const q = this.spawnQ;
+      while (q.length && q[0].t <= this.waveT) {
+        const s = q[0];
+        const e = this.enemies.spawn(s.type, s.hp, waveGoldMul(this.wave - 1));
+        if (!e) {
+          s.t += 0.5;
+          break;
+        }
+        q.shift();
+        const p = this.env.portalPos;
+        this.fx.burst(true, p.x, e.def.flying ? p.y + 1 : p.y - 1.2, p.z, 8, 4, 0.5, 0.7, 0.05, C.portal, C.magicD);
+        if (e.type === 'boss') {
+          this.audio.play('roar');
+          this.fx.stomp(e.pos.x, e.pos.y, e.pos.z, 9);
+        }
+      }
+    } else if (this.attract) {
+      this.attractT -= dt;
+      if (this.attractT <= 0) {
+        this.attractT = 0.9 + Math.random() * 1.4;
+        const r = Math.random();
+        const type: EnemyId = r < 0.4 ? 'goblin' : r < 0.62 ? 'skeleton' : r < 0.8 ? 'orc' : r < 0.92 ? 'knight' : r < 0.97 ? 'troll' : 'dragon';
+        this.enemies.spawn(type, 2.2, 1);
+      }
+    }
+
+    this.enemies.update(dt, this.time);
+    for (const t of this.towers) t.update(dt, this.time);
+    this.projectiles.update(dt);
+    this.fx.update(dt);
+    this.particles.update(dt);
+
+    if (this.phase === 'wave' && !this.spawnQ.length && this.enemies.aliveCount === 0) this.waveCleared();
+
+    // ambient emitters: portal wisps, torches, castle damage
+    const P = this.particles, env = this.env;
+    this.torchT -= dt;
+    if (this.torchT <= 0) {
+      this.torchT = 0.07;
+      for (const t of env.torches) P.emit(true, t.x + (Math.random() - 0.5) * 0.1, t.y + 0.1, t.z + (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.4, 1.4 + Math.random(), (Math.random() - 0.5) * 0.4, 0.45, 0.55, 0.05, C.fire, C.ember, 0.9);
+      const pp = env.portalPos, a = Math.random() * 6.28, rr = 2.2 + Math.random() * 0.6;
+      const cy = Math.cos(this.map.spawn.yaw), sy = Math.sin(this.map.spawn.yaw);
+      P.emit(true, pp.x + Math.cos(a) * rr * cy, pp.y + Math.sin(a) * rr * 1.15, pp.z - Math.cos(a) * rr * sy, -Math.cos(a) * cy * 1.6, -Math.sin(a) * 1.6, Math.cos(a) * sy * 1.6, 0.9, 0.5, 0.03, C.portal, C.magicD, 0.9);
+    }
+    if (!this.attract) {
+      const f = this.lives / this.maxLives;
+      if (f < 0.65) {
+        this.smokeT -= dt;
+        if (this.smokeT <= 0) {
+          this.smokeT = f < 0.3 ? 0.05 : 0.12;
+          const c = this.map.castle;
+          const ox = (Math.random() - 0.5) * 9, oz = (Math.random() - 0.5) * 9;
+          P.emit(false, c.x + ox, c.y + 6 + Math.random() * 5, c.z + oz, 0.6, 2.2 + Math.random() * 1.5, 0.3, 2.4, 1.6, 5.5, C.smoke, C.smokeL, 0.5, -0.2, 0.2);
+          if (f < 0.3 || this.phase === 'lost') P.emit(true, c.x + ox, c.y + 5 + Math.random() * 5, c.z + oz, 0, 2.5 + Math.random() * 2, 0, 0.7, 1.4, 0.2, C.fire, C.ember, 0.9);
+        }
+      }
+    }
+  }
+
+  tick(dt: number) {
+    this.realTime += dt;
+    this.cam.update(dt, REDUCED_MOTION.matches ? 0 : this.fx.shake, this.realTime);
+    if (!this.paused) for (let i = 0; i < this.speed; i++) this.sim(dt);
+    this.env.update(this.realTime, dt);
+    this.enemies.render(this.time, this.selectedEnemy);
+    if (this.towerBatch.dirty) this.towerBatch.rebuild(this.towers);
+
+    const se = this.selectedEnemy;
+    if (se && se.alive) {
+      this.selRing.visible = true;
+      const r = se.def.radius * 1.6 + 0.4;
+      this.selRing.position.set(se.pos.x, se.def.flying ? se.pos.y - 1.2 : se.pos.y + 0.25, se.pos.z);
+      this.selRing.scale.set(r, 1, r);
+      this.selRing.rotation.y = this.realTime * 1.5;
+    } else this.selRing.visible = false;
+
+    this.world.render();
+  }
+}
+
+export { TOWER_ORDER };
