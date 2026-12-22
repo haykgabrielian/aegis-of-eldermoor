@@ -14,7 +14,8 @@ export function runBench(game: Game, ui: UI, realm: number) {
   document.body.appendChild(out);
 
   game.settings.cinematic = false;
-  ui.launch(realm);
+  // add &x to the address to benchmark the realm's crossroads
+  ui.launch(realm, new URLSearchParams(location.search).has('x'));
   const r = game.world.renderer;
   let stage = 0, t0 = 0, last = 0, calls = 0, tris = 0, peak = 0;
   const ms: number[] = [];

@@ -50,3 +50,8 @@ The script builds a fixed mix of all six towers on the best-covered spots, puts 
 - **War Banner** (`support: true`): does not attack; towers within its range get `haste` (fire rate) and at level 3 `power` (damage). Bonuses do not stack; the largest wins. Build spots are sparse (a spot has a median of 2-3 others within 16 units), so the banner's range is 14/16/18. A smaller range covers nothing.
 - **Shaman** (`heal`): every 3 s heals allies within 7 by 7% (bosses a fifth of that). **Shield Bearer** (`guard`): allies within 6 take 35% less damage while it lives. **Bat Swarm**: flying, tiny, fast, in groups of 10-20; no shadows and only three parts each to keep draw calls down.
 - The new enemies appear from wave 6. They never appear in waves 1-5, so the opening stays the same.
+
+## Rules added 2026-12-22 (user's calls)
+- All enemy health is x1.15 on every realm and wave (`HP_ALL` in waves.ts). The user found the game very easy; do not lower it without asking.
+- Raiders batter towers: Marauder (5 throws) and Colossus (7 throws), 4 s apart (user set these numbers), from wave 8 (`RAID_FROM_WAVE`). A raider throws at the nearest tower within 6.5 units while it keeps walking (Marauder a firebrand, Colossus a boulder; src/game/Thrown.ts, one instanced mesh), and the blow lands when the missile does; a slowed or frozen raider cannot swing. Each blow stuns the tower 0.8 s; the third blow on one tower in a wave costs it a level (level I is destroyed). A tower loses at most one level per wave and all wear is mended when the wave clears. Keep it rule-based, never random.
+- After a classic win the end screen offers that realm's Crossroads first, then Next Realm.

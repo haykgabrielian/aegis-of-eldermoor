@@ -110,7 +110,7 @@ export class ProjectileSystem {
     p.dur = Math.min(1.25, Math.max(0.45, d0 / (kind === 'shell' ? 20 : 17)));
     let sp = target.def.speed * target.speedJit * (1 - target.slow);
     if (target.freeze > 0 || target.stagger > 0) sp = 0;
-    map.pathPos(Math.min(target.dist + sp * p.dur, map.length), target.lateral, _v);
+    map.pathPos(Math.min(target.dist + sp * p.dur, map.routes[target.route].length), target.lateral, _v, target.route);
     p.sx = p.x = x; p.sy = p.y = y; p.sz = p.z = z;
     p.tx = _v.x; p.ty = _v.y + 0.1; p.tz = _v.z;
     p.arc = 2.2 + d0 * 0.2;

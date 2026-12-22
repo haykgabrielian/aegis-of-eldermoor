@@ -1,6 +1,6 @@
 import type { DamageType } from './towers';
 
-export type EnemyId = 'goblin' | 'skeleton' | 'orc' | 'knight' | 'troll' | 'dragon' | 'shaman' | 'bearer' | 'bat' | 'boss' | 'wyrm' | 'treant' | 'giant' | 'titan' | 'lich' | 'roc' | 'infernal' | 'herald';
+export type EnemyId = 'goblin' | 'skeleton' | 'orc' | 'knight' | 'troll' | 'dragon' | 'shaman' | 'bearer' | 'bat' | 'boss' | 'wyrm' | 'treant' | 'giant' | 'titan' | 'lich' | 'roc' | 'infernal' | 'herald' | 'golem' | 'kraken';
 
 export interface EnemyDef {
   id: EnemyId;
@@ -32,9 +32,11 @@ export interface EnemyDef {
   heal?: number;
   /** Allies within 6 take this much less damage while it lives (0.35 = 35% less). */
   guard?: number;
+  /** Strikes the nearest tower within 6.5: once every `every` seconds, at most `hits` times in its life. */
+  raid?: { every: number; hits: number };
 }
 
-export const ENEMY_ORDER: EnemyId[] = ['goblin', 'skeleton', 'orc', 'knight', 'troll', 'dragon', 'shaman', 'bearer', 'bat', 'boss', 'wyrm', 'treant', 'giant', 'titan', 'lich', 'roc', 'infernal', 'herald'];
+export const ENEMY_ORDER: EnemyId[] = ['goblin', 'skeleton', 'orc', 'knight', 'troll', 'dragon', 'shaman', 'bearer', 'bat', 'boss', 'wyrm', 'treant', 'giant', 'titan', 'lich', 'roc', 'infernal', 'golem', 'kraken', 'herald'];
 
 export const ENEMIES: Record<EnemyId, EnemyDef> = {
   goblin: {
@@ -50,10 +52,10 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     traits: ['Resists poison', 'Weak to explosives'], cap: 70,
   },
   orc: {
-    id: 'orc', name: 'Marauder', desc: 'Sun-hardened raider. Slow but soaks up punishment.',
+    id: 'orc', name: 'Marauder', desc: 'Sun-hardened raider. Slow but soaks up punishment, and from wave 8 it swings at the nearest tower unless it is chilled.',
     hp: 240, speed: 2.1, gold: 16, damage: 2, armor: 0.15, resist: { poison: 1.2 }, flying: false,
     scale: 1.08, radius: 0.75, height: 2.1, stride: 2.9, chill: 1, regen: 0,
-    traits: ['Tough', 'Weak to poison'], cap: 60,
+    traits: ['Tough', 'Weak to poison', 'Strikes towers'], cap: 60, raid: { every: 4, hits: 5 },
   },
   knight: {
     id: 'knight', name: 'Ironclad', desc: 'Plate armor turns aside bolts and shrapnel. Vulnerable to arcane and lightning.',
@@ -65,7 +67,7 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     id: 'troll', name: 'Colossus', desc: 'A lumbering sandstone giant that knits itself back together unless poisoned.',
     hp: 1150, speed: 1.85, gold: 48, damage: 4, armor: 0.1, resist: { poison: 1.5, frost: 0.7 }, flying: false,
     scale: 1.75, radius: 1.2, height: 3.5, stride: 1.7, chill: 0.6, regen: 0.012,
-    traits: ['Regenerates', 'Weak to poison', 'Resists chill'], cap: 28,
+    traits: ['Regenerates', 'Weak to poison', 'Resists chill', 'Smashes towers'], cap: 28, raid: { every: 4, hits: 7 },
   },
   dragon: {
     id: 'dragon', name: 'Sand Wyvern', desc: 'Ignores the road and soars straight for the citadel. Cannons and poison cannot reach it.',
@@ -145,5 +147,17 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     hp: 2700, speed: 1.3, gold: 450, damage: 6, armor: 0.15, resist: { magic: 0.6, lightning: 1.25, physical: 1.1 }, flying: false,
     scale: 2.4, radius: 1.7, height: 5.8, stride: 1.2, chill: 0.3, regen: 0,
     traits: ['Opens rifts', 'Blinks forward', 'Resists arcane', 'Immune to freeze'], cap: 2, boss: true,
+  },
+  golem: {
+    id: 'golem', name: 'Crystal Golem', desc: 'A stone heart grown over with living crystal. The shell turns aside half of every blow until it breaks, and then the thing inside runs.',
+    hp: 2900, speed: 1.15, gold: 450, damage: 6, armor: 0.3, resist: { explosive: 1.3, magic: 0.8, lightning: 0.85 }, flying: false,
+    scale: 2.7, radius: 2.0, height: 6.2, stride: 1.2, chill: 0.3, regen: 0,
+    traits: ['Crystal shell', 'Charges when cracked', 'Weak to explosives', 'Immune to freeze'], cap: 2, boss: true,
+  },
+  kraken: {
+    id: 'kraken', name: 'Kraken', desc: 'The terror of the isles, hauled up onto the road. Its tentacles drag the nearest towers under, and arrows slide off its hide.',
+    hp: 2900, speed: 1.3, gold: 450, damage: 6, armor: 0.15, resist: { lightning: 1.35, physical: 0.85, frost: 0.9 }, flying: false,
+    scale: 2.5, radius: 2.0, height: 5.6, stride: 1.2, chill: 0.3, regen: 0,
+    traits: ['Drags towers under', 'Slippery hide', 'Weak to lightning', 'Immune to freeze'], cap: 2, boss: true,
   },
 };

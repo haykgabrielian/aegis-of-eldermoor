@@ -74,7 +74,11 @@ export function waveFor(level: LevelDef, index: number): WaveDef {
 }
 
 /** Health scaling by wave index (0-based). */
-export const waveHpMul = (w: number) => (1 + 0.1 * w + 0.008 * w * w) * (1 + LATE_RAMP * Math.max(0, w - 9));
+export const waveHpMul = (w: number) => HP_ALL * (1 + 0.1 * w + 0.008 * w * w) * (1 + LATE_RAMP * Math.max(0, w - 9));
+/** Every enemy on every realm and wave: +15% health (user's call, 2026-12-22: the game was too easy). */
+export const HP_ALL = 1.15;
+/** Raiders only strike towers from this wave on, so the early game stays simple. */
+export const RAID_FROM_WAVE = 8;
 /** Extra health per wave after wave 10, so the second half keeps pace with a fully built defence. 0.025 = +25% by wave 20. */
 export const LATE_RAMP = 0.025;
 /** Gold scaling by wave index so late kills stay rewarding. */

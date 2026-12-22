@@ -12,6 +12,9 @@ const R = Math.random;
 const RALLY: [number, number, number] = [C.gold[0] * 0.3, C.gold[1] * 0.3, C.gold[2] * 0.3];
 const STUN_A = [C.red, C.poison, C.iceW, C.dust], STUN_B = [C.ember, C.poisonD, C.ice, C.dustD];
 
+/** Raider blows a tower takes in one wave before it loses a level. */
+export const WEAR_MAX = 3;
+
 export class Tower {
   readonly def: TowerDef;
   level = 1;
@@ -26,6 +29,10 @@ export class Tower {
   recoil = 0;
   pulse = 0;
   stun = 0;
+  /** Blows taken from raiders this wave. At WEAR_MAX the tower loses a level. Mended between waves. */
+  wear = 0;
+  /** Set when the tower has lost a level this wave: further blows only shake it. */
+  braced = false;
   /** Look of the current stun: 0 slam, 1 vines, 2 ice, 3 rubble. */
   stunFx = 0;
   /** While above zero the tower fires slower (Frost Giant aura). */
@@ -84,6 +91,16 @@ export class Tower {
     if (!n) return;
     this.invested += n.cost;
     this.level++;
+    disposeTowerModel(this.model);
+    this.model = buildTowerModel(this.id, this.level);
+    this.attach();
+    this.buildT = 0.5;
+  }
+
+  /** Lose one level (never called at level 1: the game removes the tower instead). */
+  downgrade() {
+    this.invested -= this.stats.cost;
+    this.level--;
     disposeTowerModel(this.model);
     this.model = buildTowerModel(this.id, this.level);
     this.attach();

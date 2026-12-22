@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RAID_FROM_WAVE } from '../config/waves';
+const THROW_T = 0.45;
 import { ENEMIES, ENEMY_ORDER, EnemyDef, EnemyId } from '../config/enemies';
 import type { DamageType } from '../config/towers';
 import { enemyVisual, EnemyVisual, PartKind } from '../render/enemyModels';
@@ -23,6 +25,8 @@ export class Enemy {
   dist = 0;
   remaining = 0;
   lateral = 0;
+  /** Which road this enemy walks: an index into the map's routes. */
+  route = 0;
   readonly pos = new THREE.Vector3();
   yaw = 0;
   phase = 0;
@@ -51,6 +55,11 @@ export class Enemy {
   summoned = 0;
   /** Realm-boss ability timers. */
   abT = 0;
+  /** Raiders: time to the next swing at a tower, and swings made so far. */
+  raidT = 0;
+  /** Counts down while the throwing pose plays. */
+  throwT = 0;
+  raids = 0;
   ab2T = 0;
   /** Underground: cannot be targeted, hit or slowed. */
   hidden = false;
@@ -71,7 +80,7 @@ export class Enemy {
 const DEATH_COLORS: Record<EnemyId, RGB> = {
   goblin: [0.6, 0.38, 0.2], skeleton: C.bone, orc: [0.45, 0.2, 0.12], knight: [0.6, 0.65, 0.72], troll: [0.6, 0.48, 0.3], dragon: [0.7, 0.15, 0.1], shaman: [0.3, 0.7, 0.5], bearer: [0.4, 0.55, 0.75], bat: [0.3, 0.22, 0.4], boss: [0.5, 0.05, 0.05],
   wyrm: [0.75, 0.6, 0.3], treant: [0.35, 0.5, 0.2], giant: [0.6, 0.85, 1.0],
-  titan: [0.65, 0.35, 0.22], lich: C.bone, roc: [0.8, 0.9, 1.0], infernal: [0.9, 0.3, 0.05], herald: [0.5, 0.3, 0.9],
+  titan: [0.65, 0.35, 0.22], lich: C.bone, roc: [0.8, 0.9, 1.0], infernal: [0.9, 0.3, 0.05], herald: [0.5, 0.3, 0.9], golem: [0.4, 0.9, 1.0], kraken: [0.6, 0.25, 0.4],
 };
 const DIE_TIME = 0.75;
 const MAX_BARS = 420;
@@ -152,7 +161,7 @@ export class EnemySystem {
     this.group.add(this.iceMesh);
   }
 
-  spawn(type: EnemyId, hpMul: number, goldMul: number, dist = 0): Enemy | null {
+  spawn(type: EnemyId, hpMul: number, goldMul: number, dist = 0, route = 0): Enemy | null {
     const def = ENEMIES[type];
     let n = 0;
     for (const o of this.list) if (o.type === type) n++;
@@ -169,11 +178,15 @@ export class EnemySystem {
     e.maxHp = e.hp = Math.round(def.hp * hpMul);
     e.gold = Math.round(def.gold * goldMul);
     e.dist = Math.max(0, dist);
+    e.route = route;
     e.lateral = (Math.random() * 2 - 1) * (def.boss ? 0.2 : type === 'troll' ? 0.6 : 1.25);
     e.speedJit = 0.94 + Math.random() * 0.12;
     e.phase = Math.random() * 6.28;
     e.slow = e.slowT = e.freeze = e.poisonDps = e.poisonT = e.poisonTick = e.haste = e.stagger = e.flash = 0;
     e.poisonSlow = e.frostVuln = false;
+    e.raidT = 1.5 + Math.random() * 3;
+    e.raids = 0;
+    e.throwT = 0;
     e.poisonSrc = null;
     e.cryT = 6;
     e.stompT = 9;
@@ -209,8 +222,8 @@ export class EnemySystem {
       e.yaw = Math.atan2(dx, dz);
       e.remaining = e.lineLen - e.dist;
     } else {
-      e.yaw = map.pathPos(e.dist, e.lateral, e.pos);
-      e.remaining = map.length - e.dist;
+      e.yaw = map.pathPos(e.dist, e.lateral, e.pos, e.route);
+      e.remaining = map.routes[e.route].length - e.dist;
     }
   }
 
@@ -222,6 +235,8 @@ export class EnemySystem {
     if (type === 'physical' || type === 'explosive') mult *= 1 - e.def.armor;
     if (e.frostVuln && e.freeze > 0) mult *= 1.25;
     if (e.guard > 0) mult *= 0.65;
+    // the Crystal Golem's shell halves every blow until it breaks
+    if (e.type === 'golem' && e.summoned < 10) mult *= 0.5;
     const dmg = amount * mult * (src ? 1 + src.buffPow : 1);
     e.hp -= dmg;
     if (!quiet) e.flash = 1;
@@ -323,6 +338,8 @@ export class EnemySystem {
       e.phase += e.def.flying ? dt * (e.freeze > 0 ? 1 : 7.5) : sp * dt * e.def.stride;
       this.place(e, time);
 
+      if (e.throwT > 0) e.throwT -= dt;
+      if (e.def.raid) this.raidAI(e, dt);
       if (e.def.boss) {
         if (e.type === 'boss') this.bossAI(e, dt);
         else if (e.type === 'wyrm') this.wyrmAI(e, dt);
@@ -385,7 +402,7 @@ export class EnemySystem {
       const n = e.summoned === 0 ? 8 : 6;
       e.summoned++;
       for (let k = 0; k < n; k++) {
-        const s = this.spawn(kind, e.hpMul, 0.5, e.dist - 1.5 - k * 0.9);
+        const s = this.spawn(kind, e.hpMul, 0.5, e.dist - 1.5 - k * 0.9, e.route);
         if (s) g.fx.burst(true, s.pos.x, s.pos.y + 1, s.pos.z, 8, 3, 0.5, 0.5, 0.05, C.portal, C.magicD);
       }
       g.audio.play('summon');
@@ -407,7 +424,7 @@ export class EnemySystem {
       g.fx.stomp(e.pos.x, e.pos.y, e.pos.z, 8);
       g.fx.burst(false, e.pos.x, e.pos.y + 0.5, e.pos.z, 22, 9, 0.9, 0.6, 2.2, C.dust, C.dustD, 14, 0.6, 7, 0.8);
       g.audio.play('roar');
-      for (let k = 0; k < 3; k++) this.spawn('goblin', e.hpMul, 0.5, e.dist - 2 - k);
+      for (let k = 0; k < 3; k++) this.spawn('goblin', e.hpMul, 0.5, e.dist - 2 - k, e.route);
     } else if (e.abT <= 0 && e.remaining > 26) {
       e.hidden = true;
       e.abT = 2.8;
@@ -451,6 +468,28 @@ export class EnemySystem {
   }
 
   /** Frost Giant: towers near it fire slower, and it freezes the tower that has hurt it most. */
+  /**
+   * Raiders throw at the nearest tower in reach while they walk. The rules a player can use: it only happens from
+   * wave 8, each raider has a fixed number of swings, and a slowed or frozen raider cannot swing.
+   */
+  private raidAI(e: Enemy, dt: number) {
+    const g = this.game, rd = e.def.raid!;
+    if (g.wave < RAID_FROM_WAVE || e.raids >= rd.hits || e.freeze > 0 || e.slow > 0) return;
+    if ((e.raidT -= dt) > 0) return;
+    let best: Tower | null = null, bd = 6.5 * 6.5;
+    for (const t of g.towers) {
+      const d = (t.x - e.pos.x) ** 2 + (t.z - e.pos.z) ** 2;
+      if (d < bd) { bd = d; best = t; }
+    }
+    if (!best) { e.raidT = 0.4; return; }
+    e.raidT = rd.every;
+    e.raids++;
+    // it throws on the move: no pause, and the blow lands when the missile does
+    e.throwT = THROW_T;
+    const big = e.type === 'troll';
+    g.thrown.throwAt(e.pos.x, e.pos.y + e.def.height * 0.9, e.pos.z, best, e.def.name, !big, big ? 0.9 : 0.42);
+  }
+
   private giantAI(e: Enemy, dt: number) {
     const g = this.game;
     e.ab2T -= dt;
@@ -511,7 +550,7 @@ export class EnemySystem {
   private rift(kind: EnemyId, n: number, e: Enemy, dist: number, gap: number) {
     const g = this.game;
     for (let k = 0; k < n; k++) {
-      const s = this.spawn(kind, e.hpMul * 0.45, 0.5, dist - k * gap);
+      const s = this.spawn(kind, e.hpMul * 0.45, 0.5, dist - k * gap, e.route);
       if (s) g.fx.burst(true, s.pos.x, s.pos.y + 1, s.pos.z, 8, 3, 0.5, 0.5, 0.05, C.portal, C.magicD);
     }
     g.audio.play('summon');
@@ -541,6 +580,43 @@ export class EnemySystem {
         g.fx.ring(best.x, best.y + 0.4, best.z, 0.5, 4, 0.5, C.dust);
         g.audio.play('stomp');
         first('Rockslide! A boulder buries one of your towers');
+        break;
+      }
+      case 'golem': {
+        if (e.summoned < 10) {
+          if (e.hp > e.maxHp * 0.5) break;
+          e.summoned = 10;
+          e.stagger = 0.8;
+          g.fx.burst(true, x, y + 2.5, z, 30, 9, 0.7, 0.6, 0.05, C.ice, C.iceD, 0, 2, 0);
+          g.fx.ring(x, y + 0.4, z, 1, 9, 0.6, C.iceW);
+          g.audio.play('explosion');
+          g.hooks.toast('The crystal shell shatters. The Golem charges!', 'bad');
+        }
+        if (e.ab2T <= 0) { e.ab2T = 0.5; e.haste = 0.8; }
+        break;
+      }
+      case 'kraken': {
+        if (e.abT > 0) break;
+        // tentacles drag the two nearest working towers under
+        let n = 0;
+        for (let k = 0; k < 2; k++) {
+          let best: Tower | null = null, bd = 17 * 17;
+          for (const t of g.towers) {
+            const d = (t.x - x) * (t.x - x) + (t.z - z) * (t.z - z);
+            if (t.stun <= 0 && d < bd) { bd = d; best = t; }
+          }
+          if (!best) break;
+          best.stun = 4.5;
+          best.stunFx = 3;
+          g.fx.burst(false, best.x, best.y + 2, best.z, 18, 7, 0.9, 0.7, 2.2, C.ice, C.iceD, 14, 0.6, 5, 0.9);
+          g.fx.ring(best.x, best.y + 0.4, best.z, 0.5, 4, 0.5, C.bolt);
+          n++;
+        }
+        if (!n) { e.abT = 1.5; break; }
+        e.abT = 10;
+        e.stagger = 0.5;
+        g.audio.play('whoosh');
+        first('Tentacles! The Kraken drags your nearest towers under');
         break;
       }
       case 'lich': {
@@ -629,6 +705,8 @@ export class EnemySystem {
         rz = Math.sin(time * 0.9 + e.id) * 0.12;
         y += sn * 0.25;
       } else y += Math.abs(sn) * 0.07 * sc - e.sink * (e.def.height + 0.8);
+      // throwing pose: rear back, then snap forward and rise a little
+      if (e.throwT > 0) { const k = 1 - e.throwT / THROW_T; rx += k < 0.4 ? -0.5 * (k / 0.4) : -0.5 + 1.0 * ((k - 0.4) / 0.6) * (1 - (k - 0.4) / 0.6) * 4 * 0.35 + 0.5 * ((k - 0.4) / 0.6); s *= 1 + Math.sin(k * Math.PI) * 0.12; }
       if (e.dying) {
         const k = e.dieT / DIE_TIME, ek = 1 - (1 - k) * (1 - k);
         if (e.def.flying) {

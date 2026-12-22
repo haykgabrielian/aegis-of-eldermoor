@@ -13,11 +13,12 @@ import { AudioEngine } from '../audio/AudioEngine';
 import { LEVELS, LevelDef, TOTAL_WAVES } from '../config/levels';
 import { WaveDef, waveFor, waveHpMul, waveGoldMul, waveClearBonus } from '../config/waves';
 import { TOWERS, TowerId, TOWER_ORDER, DamageType, Priority, PRIORITIES } from '../config/towers';
-import type { EnemyId } from '../config/enemies';
+import { ENEMIES, type EnemyId } from '../config/enemies';
 import { LevelMap, Pad, WATER_Y } from './LevelMap';
 import { EnemySystem, Enemy } from './Enemies';
 import { ProjectileSystem } from './Projectiles';
-import { Tower } from './Towers';
+import { Tower, WEAR_MAX } from './Towers';
+import { ThrownSystem } from './Thrown';
 import { loadJSON, saveJSON } from '../core/util';
 
 export type Phase = 'menu' | 'intro' | 'prep' | 'wave' | 'won' | 'lost';
@@ -46,7 +47,7 @@ export interface UIHooks {
   hint(what: 'gold' | 'build'): void;
 }
 
-interface Spawn { t: number; type: EnemyId; hp: number }
+interface Spawn { t: number; type: EnemyId; hp: number; r: number }
 
 const noHooks: UIHooks = { damageText() {}, goldText() {}, toast() {}, banner() {}, selectionChanged() {}, phaseChanged() {}, castleHit() {}, hint() {} };
 
@@ -128,6 +129,7 @@ export class Game {
   readonly fx: Fx;
   readonly enemies: EnemySystem;
   readonly projectiles: ProjectileSystem;
+  readonly thrown: ThrownSystem;
   readonly towers: Tower[] = [];
   readonly towerGroup = new THREE.Group();
   readonly towerBatch = new TowerBatch();
@@ -148,6 +150,9 @@ export class Game {
   /** Number of waves started so far (0 before the first). */
   wave = 0;
   private spawnQ: Spawn[] = [];
+  /** Crossroads mode: the realm is played on its branching road. */
+  cross = false;
+  private plan: { w: number; r: number[] } | null = null;
   private waveT = 0;
   private attractT = 0;
   stats = { kills: 0, earned: 0, built: 0, leaked: 0, time: 0 };
@@ -166,6 +171,7 @@ export class Game {
   private ghostOk = new THREE.MeshBasicMaterial({ color: 0x7dffa0, transparent: true, opacity: 0.45, depthWrite: false });
   private ghostBad = new THREE.MeshBasicMaterial({ color: 0xff5a4a, transparent: true, opacity: 0.4, depthWrite: false });
   private selRing: THREE.Mesh;
+  private raidWarned = false;
   private smokeT = 0;
   private torchT = 0;
   private _v = new THREE.Vector3();
@@ -180,6 +186,7 @@ export class Game {
     this.fx = new Fx(this.particles);
     this.enemies = new EnemySystem(this);
     this.projectiles = new ProjectileSystem(this);
+    this.thrown = new ThrownSystem(this);
     this.ghostOk.userData.shared = this.ghostBad.userData.shared = true;
 
     const rg = new THREE.RingGeometry(0.82, 1, 32);
@@ -187,7 +194,7 @@ export class Game {
     this.selRing = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.9, 0.6), transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     this.selRing.visible = false;
 
-    this.world.scene.add(this.towerGroup, this.towerBatch.group, this.enemies.group, this.projectiles.group, this.particles.group, this.fx.group, this.ring.group, this.selRing);
+    this.world.scene.add(this.towerGroup, this.towerBatch.group, this.enemies.group, this.projectiles.group, this.thrown.group, this.particles.group, this.fx.group, this.ring.group, this.selRing);
 
     this.cam.onClick = (ray, button, shift) => this.click(ray, button, shift);
     this.cam.onHover = (ray) => this.hover(ray);
@@ -204,17 +211,21 @@ export class Game {
   }
 
   // ------------------------------------------------------------ level flow
-  private buildLevel(index: number) {
+  private buildLevel(index: number, cross = false) {
     this.clearLevel();
     this.levelIndex = index;
-    this.level = LEVELS[index];
+    const base = LEVELS[index];
+    this.cross = cross && !!base.cross;
+    this.plan = null;
+    // crossroads is the same realm on another road; its own id keeps its stars apart
+    this.level = this.cross ? { ...base, ...base.cross!, id: base.id + '+x' } : base;
     this.map = new LevelMap(this.level);
     this.env = new Environment(this.map, this.level.palette);
     this.world.scene.add(this.env.group);
     this.world.applyPalette(this.level.palette);
     this.cam.heightAt = (x, z) => this.map.heightAt(x, z);
     const b = this.level.biome;
-    this.audio.setAmbient(b === 'jungle' ? 'jungle' : b === 'graveyard' || b === 'sky' || b === 'void' ? 'snow' : this.level.ambient);
+    this.audio.setAmbient(b === 'jungle' ? 'jungle' : b === 'graveyard' || b === 'sky' || b === 'void' || b === 'cave' ? 'snow' : this.level.ambient);
   }
 
   private clearLevel() {
@@ -222,6 +233,7 @@ export class Game {
     this.towers.length = 0;
     this.enemies.clear();
     this.projectiles.clear();
+    this.thrown.clear();
     this.fx.clear();
     this.env?.dispose();
     this.selectedTower = null;
@@ -243,6 +255,12 @@ export class Game {
       const cp = Math.cos(pitch), cy = 2.5 + Math.sin(pitch) * v.dist;
       const cx = v.x + Math.sin(yaw) * cp * v.dist, cz = v.z + Math.cos(yaw) * cp * v.dist;
       if (Math.abs(cx) > 118 || Math.abs(cz) > 118) return false;
+      // a shot of anything but the citadel must not put the citadel between the eye and its subject
+      const k = map.castle, dx = v.x - cx, dz = v.z - cz;
+      if (Math.hypot(v.x - k.x, v.z - k.z) > 8) {
+        const t = Math.max(0, Math.min(1, ((k.x - cx) * dx + (k.z - cz) * dz) / (dx * dx + dz * dz)));
+        if (Math.hypot(cx + dx * t - k.x, cz + dz * t - k.z) < 15) return false;
+      }
       for (let i = 0; i <= 6; i++) {
         const t = i / 8;
         if (cy + (2.5 - cy) * t < map.heightAt(cx + (v.x - cx) * t, cz + (v.z - cz) * t) + 1.5) return false;
@@ -256,7 +274,19 @@ export class Game {
   }
 
   homeView(): View {
-    return { x: 0, z: 2, yaw: this.level.camYaw, pitch: 0.92, dist: 104 };
+    // frame this realm's own road, portal and citadel: the roads are not centred on the map
+    const m = this.map, pts: [number, number][] = [...this.level.path, ...(this.level.forks ?? []).flatMap((f) => f.path), [m.castle.x, m.castle.z]];
+    const v = this.cam.fit(pts, this.level.camYaw, 0.92);
+    // the player can pull back a little past the full view and pan only over the realm itself
+    // limits follow the realm, with 40% more room than a tight fit: zoom out to 1.6x the full view,
+    // pan 40% past the road's own extent
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, hx = ((x1 - x0) / 2 + 6) * 1.4, hz = ((z1 - z0) / 2 + 6) * 1.4;
+    this.cam.maxDist = Math.min(210, v.dist * 1.6);
+    this.cam.bounds = [Math.max(-95, mx - hx), Math.min(95, mx + hx), Math.max(-95, mz - hz), Math.min(95, mz + hz)];
+    this.cam.home = { x: v.x, z: v.z, dist: v.dist };
+    return v;
   }
 
   /** Menu backdrop: a self-playing battle on the chosen map. */
@@ -268,6 +298,7 @@ export class Game {
     this.speed = 1;
     this.gold = 0;
     this.lives = this.maxLives = 20;
+    this.raidWarned = false;
     this.wave = 0;
     const order: TowerId[] = ['archer', 'cannon', 'ice', 'magic', 'lightning', 'poison', 'archer', 'magic'];
     let k = 0;
@@ -290,8 +321,8 @@ export class Game {
     this.hooks.phaseChanged();
   }
 
-  startLevel(index: number) {
-    this.buildLevel(index);
+  startLevel(index: number, cross = false) {
+    this.buildLevel(index, cross);
     this.attract = false;
     this.paused = false;
     this.speed = 1;
@@ -315,7 +346,8 @@ export class Game {
     this.cam.play(
       [
         { view: this.clearShot({ x: mid.x, z: mid.z, yaw: this.level.camYaw + 0.9, pitch: 0.55, dist: 58 }), dur: 2.3 },
-        { view: this.clearShot({ x: c.x, z: c.z, yaw: c.yaw + 0.55, pitch: 0.36, dist: 36 }), dur: 2.2, hold: 0.5 },
+        // far enough back, and aimed at the middle of the walls, that the whole citadel is in frame up to its spires
+        { view: { ...this.clearShot({ x: c.x, z: c.z, yaw: c.yaw + 0.55, pitch: 0.3, dist: 66 }), h: c.y + 11 }, dur: 2.2, hold: 0.5 },
         { view: this.homeView(), dur: 2.0 },
       ],
       () => {
@@ -338,6 +370,25 @@ export class Game {
     return this.enemies.aliveCount + this.spawnQ.length;
   }
 
+  /** Which road each group of wave `w` (0-based) takes. Drawn once per wave, so the preview and the wave agree. */
+  private routesFor(w: number): number[] {
+    if (!this.plan || this.plan.w !== w) {
+      const n = this.map.routes.length;
+      this.plan = { w, r: waveFor(this.level, w).groups.map(() => (n > 1 ? Math.floor(Math.random() * n) : 0)) };
+    }
+    return this.plan.r;
+  }
+
+  /** How many walkers of the shown wave take each road; null on a single-road realm. */
+  roadShare(): { name: string; count: number }[] | null {
+    if (this.map.routes.length < 2) return null;
+    const prep = this.phase === 'prep' || this.phase === 'intro', w = prep ? this.wave : this.wave - 1;
+    if (w < 0 || w >= 20) return null;
+    const plan = this.routesFor(w), out = this.map.routes.map((R) => ({ name: R.name, count: 0 }));
+    waveFor(this.level, w).groups.forEach((grp, i) => { if (!ENEMIES[grp.type].flying) out[plan[i]].count += grp.count; });
+    return out;
+  }
+
   startWave() {
     if (this.phase !== 'prep' || this.paused) return;
     const w = this.wave, def = waveFor(this.level, w);
@@ -346,7 +397,10 @@ export class Game {
     this.waveT = 0;
     const base = waveHpMul(w) * this.level.hpMul;
     this.spawnQ.length = 0;
-    for (const grp of def.groups) for (let k = 0; k < grp.count; k++) this.spawnQ.push({ t: (grp.delay ?? 0) + k * grp.gap + 1.2, type: grp.type, hp: base * (grp.hp ?? 1) });
+    const plan = this.routesFor(w);
+    def.groups.forEach((grp, gi) => {
+      for (let k = 0; k < grp.count; k++) this.spawnQ.push({ t: (grp.delay ?? 0) + k * grp.gap + 1.2, type: grp.type, hp: base * (grp.hp ?? 1), r: plan[gi] });
+    });
     this.spawnQ.sort((a, b) => a.t - b.t);
     const boss = def.special === 'boss' || def.special === 'final';
     this.audio.play('horn');
@@ -382,6 +436,7 @@ export class Game {
       this.cam.autoOrbit = true;
     } else {
       this.phase = 'prep';
+      for (const t of this.towers) { t.wear = 0; t.braced = false; }
       this.audio.setMusic('calm');
       this.audio.play('waveClear');
       this.hooks.banner('Wave Cleared', `+${bonus} gold`, 'clear');
@@ -478,6 +533,40 @@ export class Game {
     this.audio.play('build');
     this.env.refreshPadRings();
     return true;
+  }
+
+  /**
+   * A raider's missile landing. Each one shakes the tower for a moment; the third in one wave costs it a level,
+   * and a level I tower is torn down. Wear is mended when the wave is cleared.
+   */
+  strikeTower(t: Tower, by: string) {
+    // a tower loses at most one level per wave
+    if (!t.braced) t.wear++;
+    t.stun = Math.max(t.stun, 0.8);
+    t.pulse = 1;
+    this.fx.ring(t.x, t.y + 0.4, t.z, 0.6, 4.5, 0.5, [1, 0.35, 0.2]);
+    this.audio.play('thunk');
+    if (!this.raidWarned) {
+      this.raidWarned = true;
+      this.hooks.toast(`${by}s are striking your towers. Three blows in one wave cost a tower a level, once per wave. Slowed or frozen raiders cannot swing.`, 'bad');
+    }
+    if (t.wear < WEAR_MAX) { if (t === this.selectedTower) this.hooks.selectionChanged(); return; }
+    t.wear = 0;
+    this.fx.buildPoof(t.x, t.y, t.z);
+    this.audio.play('explosion');
+    if (t.level > 1) {
+      t.downgrade();
+      t.braced = true;
+      this.hooks.toast(`${t.def.name} battered down to level ${'I'.repeat(t.level)}`, 'bad');
+    } else {
+      this.hooks.toast(`${t.def.name} destroyed`, 'bad');
+      t.dispose();
+      this.towers.splice(this.towers.indexOf(t), 1);
+      if (this.selectedTower === t) this.selectedTower = null;
+      this.env.refreshPadRings();
+    }
+    this.hooks.selectionChanged();
+    this.refreshRing();
   }
 
   upgradeSelected() {
@@ -686,7 +775,7 @@ export class Game {
       const q = this.spawnQ;
       while (q.length && q[0].t <= this.waveT) {
         const s = q[0];
-        const e = this.enemies.spawn(s.type, s.hp, waveGoldMul(this.wave - 1));
+        const e = this.enemies.spawn(s.type, s.hp, waveGoldMul(this.wave - 1), 0, s.r);
         if (!e) {
           s.t += 0.5;
           break;
@@ -712,6 +801,7 @@ export class Game {
     this.enemies.update(dt, this.time);
     for (const t of this.towers) t.update(dt, this.time);
     this.projectiles.update(dt);
+    this.thrown.update(dt);
     this.fx.update(dt);
     this.particles.update(dt);
 

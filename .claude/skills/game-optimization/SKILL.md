@@ -12,7 +12,7 @@ When this skill conflicts with game-design, level-design, character-design or ga
 - Draw calls: under 500 always, aim for under 150 in a full battle. Read `renderer.info.render.calls`.
 - Triangles: under 600k per frame including the shadow pass.
 - Zero allocations per frame in `sim()` and `render()` hot paths.
-- Level build under 250 ms; initial JS under 210 kB gzipped.
+- Level build under 250 ms; initial JS under 225 kB gzipped.
 
 ## Rules
 1. Measure first with `renderer.info` and `performance.now()` around `game.sim` / `world.render`; re-measure after. Report numbers.
@@ -59,3 +59,8 @@ Test in the user's Chrome, not the Browser pane: the pane throttles animation.
 Cannon, Ice, Magic, Poison and Lightning got heavier level III models. All extra detail sits in the batched body geometry, so draw calls did not move (Lightning adds one for its ring).
 Verdant Coil, every spot a level III tower, wave 18, Chrome: 120 FPS average, 107 FPS 1% low, 190 draw calls, **586k triangles of the 600k budget** (557k before). First attempt hit 604k; fixed by using flat `cyl` bands instead of `torus` rims (a torus is 5 x seg x 2 triangles, and bodies are drawn twice, once for shadows) and detail-0 spheres for small orbs.
 Verdant Coil has about 14k triangles of headroom left: any new scenery or tower detail there needs a trim elsewhere first.
+
+## Realms 9 and 10 (2026-12-22)
+Ten realms: Glimmerdeep (cave, index 7) and Corsair Coast (coast, index 8) sit before Starfall Reach (index 9). JS budget raised from 210 to 225 kB for them (210.3 kB after).
+Chrome benchmark, every spot level III, wave 18: Glimmerdeep 120 FPS avg / 111 1% low, 165 draw calls, 407k triangles; Corsair Coast 120 / 109, 182 calls, 416k triangles.
+Lesson: the first cavern road was a full double spiral with 59 build spots; that run fell to 76-106 FPS with 30 FPS lows and 229 draw calls. Road length sets tower count, and tower count sets cost. Keep a realm near 300-330 road units and 31-41 spots.

@@ -23,6 +23,8 @@ const CITADELS: Record<string, [string, string]> = {
   sky: ['The Sky Palace', 'White cones tipped in gold, with a crystal floating above every tower.'],
   volcano: ['The Obsidian Fortress', 'Crowns of black horns around burning embers, with lava running down the keep.'],
   void: ['The Crystal Citadel', 'Great glowing crystals stand where roofs should be, with shards adrift around the keep.'],
+  cave: ['The Deep Hold', 'Squat iron-capped towers banded in gold, each lit by a forge-fire gem.'],
+  coast: ['The Harbour Fort', 'Whitewashed walls with a lighthouse lantern glowing under every red cap.'],
 };
 
 export class UI {
@@ -78,7 +80,7 @@ export class UI {
 
 <section id="menu" class="screen">
   <div class="menu-col">
-    <div class="logo"><div class="crest">${I.crest}</div><h1>Aegis</h1><h2>of Eldermoor</h2><p>Eight realms, one citadel, and the dark at the gate</p></div>
+    <div class="logo"><div class="crest">${I.crest}</div><h1>Aegis</h1><h2>of Eldermoor</h2><p>Ten realms, one citadel, and the dark at the gate</p></div>
     <nav>
       <button class="mbtn primary" data-act="play">${I.sword}<span>Play</span></button>
       <button class="mbtn" data-act="levels">${I.flag}<span>Select Realm</span></button>
@@ -250,7 +252,7 @@ export class UI {
       case 'back-menu': this.show('menu'); break;
       case 'about': this.renderAbout('enemies'); this.show('about'); break;
       case 'about-tab': this.renderAbout(el.dataset.tab as 'enemies' | 'towers' | 'realms'); break;
-      case 'level': try { localStorage.setItem('aegis.last', LEVELS[+el.dataset.i!].id); } catch { /* storage unavailable */ } this.launch(+el.dataset.i!); break;
+      case 'level': try { localStorage.setItem('aegis.last', LEVELS[+el.dataset.i!].id); } catch { /* storage unavailable */ } this.launch(+el.dataset.i!, el.dataset.x === '1'); break;
       case 'map-pick': {
         // the map is redrawn on a pick, so put keyboard focus back on the same territory
         const hadFocus = this.keyClick;
@@ -264,10 +266,11 @@ export class UI {
       case 'help': this.openHelp(); break;
       case 'close': this.closeModal(); break;
       case 'resume': this.closeModal(); break;
-      case 'restart': this.closeModal(true); this.launch(g.levelIndex); break;
+      case 'restart': this.closeModal(true); this.launch(g.levelIndex, g.cross); break;
+      case 'cross': this.closeModal(true); this.launch(g.levelIndex, true); break;
       case 'next': this.closeModal(true); this.launch((g.levelIndex + 1) % LEVELS.length); break;
       case 'quit': this.closeModal(true); this.toMenu(); break;
-      case 'to-map': this.closeModal(true); this.toMenu(); this.mapSel = -1; this.renderLevels(); this.show('levels'); break;
+      case 'to-map': this.closeModal(true); this.toMenu(true); break;
       case 'mute-sfx':
         if (s.sfx > 0) { this.savedVol.sfx = s.sfx; s.sfx = 0; } else s.sfx = this.savedVol.sfx || 0.8;
         g.applySettings(); this.syncMute(); break;
@@ -317,19 +320,21 @@ export class UI {
   }
 
   /** Fades to the match screen and starts a realm. */
-  launch(index: number) {
+  launch(index: number, cross = false) {
     this.game.audio.unlock();
     this.fade(() => {
       this.clearFloaters();
       this.show('game');
-      this.game.startLevel(index);
+      this.game.startLevel(index, cross);
     });
   }
-  private toMenu() {
+  /** Leave the match. The screen is chosen inside the fade, or the fade's own switch would undo it. */
+  private toMenu(toMap = false) {
     this.fade(() => {
       this.clearFloaters();
       this.game.startAttract(this.game.levelIndex);
-      this.show('menu');
+      if (toMap) { this.mapSel = -1; this.renderLevels(); }
+      this.show(toMap ? 'levels' : 'menu');
     });
   }
 
@@ -363,9 +368,11 @@ export class UI {
       : `${won} of ${LEVELS.length} territories reclaimed. Win a realm to take back its land.`;
 
     // Territory capitals, in campaign order, on a 1000 x 560 chart.
-    const SEEDS: [number, number][] = [[190, 395], [318, 215], [505, 118], [505, 352], [688, 238], [838, 112], [800, 392]];
+    const SEEDS: [number, number][] = [[190, 395], [318, 215], [505, 118], [505, 352], [688, 238], [815, 150], [800, 392], [650, 455], [345, 455]];
+    // the continent is drawn narrower than it was laid out, so every cape stays inside the frame
+    for (const q of SEEDS) q[0] = 486 + (q[0] - 508) * 0.88;
     // The astral void is not part of the continent: a lone isle adrift off the south-east coast.
-    const ISLE: [number, number] = [926, 482];
+    const ISLE: [number, number] = [900, 474];
     // Coastline: a wobbly ellipse.
     let cells: [number, number][][] = [];
     const coast: [number, number][] = [];
@@ -373,7 +380,7 @@ export class UI {
     for (let k = 0; k < 220; k++) {
       const a = (k / 220) * Math.PI * 2;
       const w = 1 + 0.1 * Math.sin(a * 2 + 0.5) + 0.09 * Math.sin(a * 3 + 1.4) + 0.07 * Math.sin(a * 5 + 2.2) + 0.05 * Math.sin(a * 8 + 0.3) + 0.03 * Math.sin(a * 14 + 1) + 0.018 * Math.sin(a * 27);
-      coast.push([508 + Math.cos(a) * 430 * w, 276 + Math.sin(a) * 215 * w]);
+      coast.push([486 + Math.cos(a) * 378 * w, 276 + Math.sin(a) * 215 * w]);
     }
     // One smooth displacement field for the whole chart, so shared borders stay shared.
     const warp = (q: [number, number]): [number, number] => [
@@ -441,6 +448,12 @@ export class UI {
         case 'volcano': return kind
           ? `<path d="M-9 7 L-5 -4 L3 -6 L9 7Z" fill="${c(p.rock)}"/><circle cx="2" cy="1" r="1.800" fill="#ff8a2a"/>`
           : `<path d="M-24 13 L-7 -15 L7 -15 L24 13Z" fill="${c(p.rock)}"/><path d="M-7 -15 L7 -15 L4 -9 L7 0 L2 6 L3 13 L-2 13 L-1 4 L-5 -3 L-3 -9Z" fill="#ff6a1a"/><path d="M-5 -19 q5 -7 2 -12 M3 -19 q5 -6 1 -11" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2" stroke-linecap="round"/>`;
+        case 'cave': return kind
+          ? `<rect x="-1.3" y="0" width="2.6" height="9" fill="#d8d2c0"/><ellipse cx="0" cy="-1" rx="9" ry="5" fill="${c(p.leafA)}"/><circle cx="-3" cy="-2" r="1.3" fill="#fff" opacity=".7"/>`
+          : `<path d="M-22 12 L-15 -8 L-3 -16 L12 -10 L22 12Z" fill="${c(p.rock)}"/><path d="M-8 12 V0 Q0 -10 8 0 V12Z" fill="#0a0c14"/><path d="M-2 12 L0 3 L3 12Z" fill="${c(p.leafA)}"/>`;
+        case 'coast': return kind
+          ? `<path d="M0 8 Q2 -2 -1 -10" fill="none" stroke="${c(p.trunk)}" stroke-width="2.4"/><path d="M-1 -10 q-9 -3 -12 4 M-1 -10 q9 -4 12 3 M-1 -10 q-6 -9 -11 -6 M-1 -10 q6 -9 11 -6" fill="none" stroke="${c(p.pine)}" stroke-width="2.6" stroke-linecap="round"/>`
+          : `<path d="M-13 3 H13 L9 10 H-9Z" fill="#6a4426"/><path d="M0 3 V-16" stroke="#4a2e18" stroke-width="1.8"/><path d="M1.500 -15 L11 -1 H1.500Z" fill="#fff"/><path d="M-1.500 -12 L-9 -1 H-1.500Z" fill="#f0e6d0"/><path d="M0 -16 h6 l-2 2 l2 2 h-6Z" fill="#1c1c22"/>`;
         default: return kind
           ? `<path d="M-5 9 L-7 -3 L-2 -13 L3 -4 L2 9Z" fill="${c(p.leafB)}"/><path d="M2 9 L3 -1 L8 -7 L10 2 L8 9Z" fill="${c(p.leafA)}"/>`
           : `<path d="M0 -11 L3 -3 L11 0 L3 3 L0 11 L-3 3 L-11 0 L-3 -3Z" fill="#fff"/><circle r="3" fill="${c(p.leafA)}"/>`;
@@ -488,10 +501,11 @@ export class UI {
         <circle class="halo" cx="${x}" cy="${y}" r="22" fill="url(#wm-halo)"/>
         <path class="node" d="M${x} ${y - 13} L${x + 12} ${y} L${x} ${y + 13} L${x - 12} ${y}Z"/>
         ${own ? `<path class="flag" d="M${x} ${y} V${y - 36} h21 l-6 7 l6 7 h-21"/>` : `<text class="num" x="${x}" y="${y + 4.5}">${known ? i + 1 : '?'}</text>`}
-        <text class="tname" x="${x}" y="${y + 34}">${known ? l.name : 'Uncharted'}</text>
+        <text class="tname" x="${x}" y="${y + 34}">${known ? l.name : 'Uncharted'}</text>${l.cross && own ? `<text class="tcross" x="${x}" y="${y + 66}">+ Crossroads</text>` : ''}
         <text class="tstars" x="${x}" y="${y + 50}">${own ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : known ? l.difficulty : '· · ·'}</text></g>`);
     });
-    const route = SEEDS.map((q, i) => (i ? 'L' : 'M') + q[0] + ' ' + q[1]).join(' ');
+    // the road runs through the continent in campaign order; the isle is reached by sea from the volcano
+    const route = SEEDS.map((q, i) => (i > 8 ? `M${SEEDS[6][0]} ${SEEDS[6][1]} L` : i ? 'L' : 'M') + q[0] + ' ' + q[1]).join(' ');
     // deterministic scatter for stars and wave marks in the sea
     let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
     let sea = '';
@@ -521,11 +535,18 @@ export class UI {
       <path class="route-glow" d="${route}"/><path class="route" d="${route}"/>
       ${top.join('')}
     </svg>`;
+    // A realm with a crossroads offers both roads here as two plain buttons, each with its own stars.
+    // Crossroads opens once the classic road is won.
     const l = LEVELS[sel], own = !!g.progress[l.id], st = g.progress[l.id] ?? 0;
+    const starRow = (n: number) => `<div class="stars">${[1, 2, 3].map((k) => `<span class="${k <= n ? 'on' : ''}">${I.star}</span>`).join('')}</div>`;
+    const crossBtn = l.cross
+      ? `<div class="li-road cross"><small>Crossroads · ${1 + l.cross.forks.length} roads</small>${starRow(g.progress[l.id + '+x'] ?? 0)}
+          <button class="mbtn" data-act="level" data-i="${sel}" data-x="1" title="${l.cross.desc}" ${own ? '' : 'disabled'}>${I.flag}<span>${own ? 'Play Crossroads' : 'Win Classic first'}</span></button></div>`
+      : '';
     $('#lv-info').innerHTML = `<div class="li-text"><small>${l.subtitle} · <span class="d-${l.difficulty.toLowerCase()}">${l.difficulty}</span>${own ? ' · Reclaimed' : ''}</small>
-      <h4>${l.name}</h4><p>${l.desc}</p></div>
-      <div class="li-side"><div class="stars">${[1, 2, 3].map((n) => `<span class="${n <= st ? 'on' : ''}">${I.star}</span>`).join('')}</div>
-      <button class="mbtn primary" data-act="level" data-i="${sel}">${I.sword}<span>${own ? 'Defend Again' : 'Reclaim'}</span></button></div>`;
+      <h4>${l.name}</h4><p>${l.desc}${l.cross ? ` <span class="li-cross"><b>Crossroads:</b> a new, longer road that forks twice.</span>` : ''}</p></div>
+      <div class="li-side"><div class="li-road">${l.cross ? '<small>Classic road</small>' : ''}${starRow(st)}
+      <button class="mbtn primary" data-act="level" data-i="${sel}" data-x="0">${I.sword}<span>${own ? 'Defend Again' : 'Reclaim'}</span></button></div>${crossBtn}</div>`;
   }
 
   // ----------------------------------------------------------------- about
@@ -634,6 +655,12 @@ export class UI {
     $('#wp-list').innerHTML = [...counts]
       .map(([id, c]) => `<div class="foe" title="${ENEMIES[id].name}: ${ENEMIES[id].desc}"><img src="${this.icons.enemies[id]}" alt=""/><b>×${c}</b><span>${ENEMIES[id].name}</span></div>`)
       .join('');
+    // crossroads: how many walkers take each road this wave
+    const share = g.roadShare();
+    let roadsEl = document.getElementById('wp-roads');
+    if (!roadsEl) { roadsEl = document.createElement('div'); roadsEl.id = 'wp-roads'; $('#wp-list').after(roadsEl); }
+    roadsEl.classList.toggle('hidden', !share);
+    if (share) roadsEl.innerHTML = '<small>Roads this wave</small>' + share.map((s, i) => `<div class="road r${i} ${s.count ? '' : 'none'}"><i></i><span>${s.name}</span><b>${s.count || 'clear'}</b></div>`).join('');
     btn.disabled = g.phase !== 'prep';
     btn.classList.toggle('hidden', !prep);
     $('#wp-progress').classList.toggle('hidden', prep);
@@ -707,7 +734,7 @@ export class UI {
     const t = g.selectedTower, e = g.selectedEnemy;
     if (t) {
       const k = $('#sp-kills');
-      if (k) k.textContent = `${t.kills} kills · ${Math.round(t.dealt).toLocaleString()} damage`;
+      if (k) k.textContent = `${t.kills} kills · ${Math.round(t.dealt).toLocaleString()} damage${t.wear ? ` · battered ${t.wear}/3` : ''}`;
       $('#selpanel').classList.toggle('stunned', t.stun > 0);
     } else if (e) {
       const f = $('#sp-ehp'), n = $('#sp-ehpn');
@@ -971,14 +998,18 @@ export class UI {
     const mins = Math.floor(st.time / 60), secs = Math.floor(st.time % 60);
     const stars = won ? g.stars : 0;
     const stat = (l: string, v: string) => `<div><b>${v}</b><span>${l}</span></div>`;
+    // after a win on the classic road, the realm's crossroads is the first thing on offer
+    const offerX = won && !g.cross && !!LEVELS[g.levelIndex].cross;
     this.openModal('end', `<div class="end ${won ? 'won' : 'lost'}">
       <div class="crest">${won ? I.crest : I.skull}</div>
       <h3>${won ? 'Victory' : 'The Citadel Has Fallen'}</h3>
       <p class="sub">${won ? `${g.level.name} is reclaimed. ${LEVELS.filter((l) => g.progress[l.id]).length} of ${LEVELS.length} territories are yours.` : `Overrun on wave ${g.wave} of ${TOTAL_WAVES}. The horde marches on.`}</p>
       ${won ? `<div class="stars big">${[1, 2, 3].map((n) => `<span class="${n <= stars ? 'on' : ''}" style="animation-delay:${n * 0.25}s">${I.star}</span>`).join('')}</div>` : ''}
       <div class="endstats">${stat('Enemies slain', String(st.kills))}${stat('Gold earned', st.earned.toLocaleString())}${stat('Towers built', String(st.built))}${stat('Citadel health', `${g.lives}/${g.maxLives}`)}${stat('Battle time', `${mins}:${String(secs).padStart(2, '0')}`)}</div>
-      <div class="mrow">${won && g.levelIndex < LEVELS.length - 1 ? `<button class="mbtn primary" data-act="next">${I.sword}<span>Next Realm</span></button>` : ''}
-      <button class="mbtn ${won && g.levelIndex < LEVELS.length - 1 ? '' : 'primary'}" data-act="restart">${I.restart}<span>${won ? 'Play Again' : 'Try Again'}</span></button>
+      ${offerX ? `<p class="sub endx">Ready for more? <b>Crossroads</b> is this realm on a longer road with ${1 + LEVELS[g.levelIndex].cross!.forks.length} ways to the citadel. Or march on to the next realm.</p>` : ''}
+      ${offerX ? `<div class="mrow xrow"><button class="mbtn primary" data-act="cross">${I.flag}<span>Play Crossroads</span></button></div>` : ''}
+      <div class="mrow">      ${won && g.levelIndex < LEVELS.length - 1 ? `<button class="mbtn ${offerX ? '' : 'primary'}" data-act="next">${I.sword}<span>Next Realm</span></button>` : ''}
+      <button class="mbtn ${won && (offerX || g.levelIndex < LEVELS.length - 1) ? '' : 'primary'}" data-act="restart">${I.restart}<span>${won ? 'Play Again' : 'Try Again'}</span></button>
       ${won ? `<button class="mbtn" data-act="to-map">${I.flag}<span>World Map</span></button>` : ''}
       <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div></div>`, false);
   }

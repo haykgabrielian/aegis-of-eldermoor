@@ -1,3 +1,4 @@
+import { LEVELS } from './config/levels';
 import '@fontsource/cinzel/latin-600.css';
 import '@fontsource/cinzel/latin-700.css';
 import '@fontsource/cinzel/latin-900.css';
@@ -69,7 +70,7 @@ async function boot() {
     game.audio.hush(document.hidden);
   });
   const bench = new URLSearchParams(location.search).get('bench');
-  if (bench !== null) void import('./bench').then((m) => m.runBench(game, ui, Math.min(7, Math.max(0, +bench || 0))));
+  if (bench !== null) void import('./bench').then((m) => m.runBench(game, ui, Math.min(LEVELS.length - 1, Math.max(0, +bench || 0))));
   // debugging handle
   (window as unknown as { game: Game }).game = game;
 }

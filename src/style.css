@@ -135,7 +135,7 @@ nav, .mcol { display: flex; flex-direction: column; gap: 10px; }
 #lv-info .mbtn:hover { transform: none; }
 @media (max-width: 760px) { #lv-info { flex-direction: column; text-align: center; } }
 .diff { position: absolute; top: 10px; right: 10px; z-index: 1; font: 700 10px var(--display); letter-spacing: 0.16em; text-transform: uppercase; padding: 5px 9px; border-radius: 20px; background: rgba(0, 0, 0, 0.6); border: 1px solid currentColor; }
-.d-normal { color: #9fe07a; } .d-seasoned { color: #cfe06a; } .d-hard { color: #ffc65a; } .d-veteran { color: #ff9a4a; } .d-brutal { color: #ff6f5e; } .d-nightmare { color: #ff5a9a; } .d-legendary { color: #d08aff; } .d-mythic { color: #7af0ff; }
+.d-normal { color: #9fe07a; } .d-seasoned { color: #cfe06a; } .d-hard { color: #ffc65a; } .d-veteran { color: #ff9a4a; } .d-brutal { color: #ff6f5e; } .d-nightmare { color: #ff5a9a; } .d-legendary { color: #d08aff; } .d-mythic { color: #7af0ff; } .d-epic { color: #8fa8ff; } .d-fabled { color: #5ad0c0; }
 .lv-body { padding: 4px 18px 18px; }
 .lv-body small { font: 600 10.500px var(--display); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
 .lv-body h4 { font: 700 23px var(--display); letter-spacing: 0.05em; margin: 2px 0 8px; color: #fff; }
@@ -512,3 +512,24 @@ canvas#scene:focus-visible, #worldmap .terr:focus { outline: none; }
 .ab-cit small { display: block; }
 .ab-cit b { display: block; font: 700 16px var(--display); letter-spacing: 0.04em; color: #fff; margin: 1px 0 3px; }
 .ab-cit p { margin: 0; font-size: 14px; }
+
+/* crossroads: road split in the wave panel, mode switch on the map */
+#wp-roads { margin: -2px 0 10px; padding-top: 7px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+#wp-roads small { display: block; font: 600 12px var(--display); letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); margin-bottom: 4px; }
+#wp-roads .road { display: flex; align-items: center; gap: 7px; font-size: 14px; padding: 1px 0; }
+#wp-roads .road i { width: 9px; height: 9px; border-radius: 50%; background: #e8b84a; }
+#wp-roads .road.r1 i { background: #5ac8e8; }
+#wp-roads .road.r2 i { background: #e86a8a; }
+#wp-roads .road span { flex: 1; }
+#wp-roads .road b { font-weight: 600; color: #fff; }
+#wp-roads .road.none { opacity: 0.5; }
+#lv-info .li-side { flex-direction: row; align-items: flex-end; gap: 14px; }
+#lv-info .li-road { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#lv-info .li-road small { font-size: 12px; letter-spacing: 0.12em; }
+#lv-info .li-road.cross small { color: #5ad0c0; }
+#lv-info .li-road .mbtn:disabled { opacity: 0.45; cursor: not-allowed; }
+#lv-info .li-cross { color: #cfd6e6; }
+#lv-info .li-cross b { color: #5ad0c0; font-weight: 600; }
+#worldmap .tcross { font: 700 12px var(--display); letter-spacing: 0.1em; text-transform: uppercase; fill: #7af0de; text-anchor: middle; paint-order: stroke; stroke: #0c1020; stroke-width: 3.5px; }
+.end .endx { margin-top: 10px; color: #cfd6e6; } .end .endx b { color: #5ad0c0; }
+.end .mrow.xrow { margin-bottom: 8px; } .end .mrow.xrow .mbtn { flex: 1; font-size: 13px; }

@@ -285,6 +285,34 @@ function herald(): EnemyVisual {
   return finish(r, 0.22, 0.02);
 }
 
+/** Crystal Golem: a stone core grown over with glowing crystal. */
+function golem(): EnemyVisual {
+  const ROCK = 0x4a5068, ROCK_D = 0x2e3244, CRY = 0x5ae0ff, CRY2 = 0xb07aff;
+  const r = humanoid({ skin: ROCK, cloth: ROCK_D, dark: 0x1c1e2c, bulk: 1.5, head: 0.85, arm: 1.3, leg: 0.85 });
+  r.body.ball(0.7, ROCK, { p: [0, 0.5, 0], s: [1.2, 0.95, 0.9] }, 0).gem(0.22, CRY, { p: [0, 0.5, 0.52], glow: 6, shade: 0 });
+  for (let k = 0; k < 5; k++) r.body.cone(0.2, 0.9 + (k % 2) * 0.45, 5, k % 2 ? CRY2 : CRY, { p: [(k - 2) * 0.3, 1.05, -0.15], r: [-0.4, 0, (k - 2) * -0.35], glow: 3, shade: 0 });
+  r.head = new Model().ball(0.32, ROCK_D, { p: [0, 0.26, 0] }, 0).box(0.36, 0.07, 0.08, CRY, { p: [0, 0.3, 0.28], glow: 7, shade: 0 }).cone(0.12, 0.5, 5, CRY2, { p: [0, 0.72, 0], glow: 3, shade: 0 });
+  for (const k of ['armL', 'armR'] as const) r[k].gem(0.34, CRY, { p: [0, r.hand, 0], s: [1, 1.4, 1], glow: 2.5, shade: 0 }).ball(0.3, ROCK, { p: [0, 0.02, 0] }, 0);
+  for (const k of ['legL', 'legR'] as const) r[k].ball(0.3, ROCK, { p: [0, -0.5, 0.05], s: [1.1, 0.8, 1.3] }, 0);
+  return finish(r, 0.34, 0.1);
+}
+
+/** Kraken: a bulbous mantle carried on a knot of tentacles. */
+function kraken(): EnemyVisual {
+  const HIDE = 0x8a3a5a, HIDE_L = 0xc06a7a, EYE = 0xffe070;
+  const r = humanoid({ skin: HIDE, cloth: HIDE, dark: 0x4a1c30, bulk: 1.3, head: 1.0, arm: 1.3, leg: 0.8 });
+  r.body.ball(0.8, HIDE, { p: [0, 0.5, 0], s: [1.15, 0.9, 1] }, 1);
+  for (let k = 0; k < 4; k++) {
+    const a = k * 1.57 + 0.8;
+    r.body.cone(0.2, 1.4, 5, HIDE_L, { p: [Math.sin(a) * 0.85, -0.05, Math.cos(a) * 0.75], r: [Math.cos(a) * 1.15 + PI, 0, -Math.sin(a) * 1.15] });
+  }
+  r.head = new Model().ball(0.62, HIDE_L, { p: [0, 0.55, -0.12], s: [1, 1.35, 1.1] }, 1);
+  for (const sx of [-1, 1]) r.head.ball(0.13, EYE, { p: [sx * 0.34, 0.3, 0.4], glow: 6, shade: 0 }, 0);
+  for (const k of ['armL', 'armR'] as const) r[k].cone(0.2, 1.5, 6, HIDE_L, { p: [0, r.hand - 0.5, 0.1], r: [PI, 0, 0] });
+  for (const k of ['legL', 'legR'] as const) r[k].cone(0.26, 1.1, 6, HIDE, { p: [0, -0.55, 0.35], r: [PI / 2 + 0.5, 0, 0] });
+  return finish(r, 0.42, 0.05);
+}
+
 /** Storm Roc: a broad-winged thunderbird. */
 function roc(): EnemyVisual {
   const FEATHER = 0xeef2f8, WING = 0x3f5f9a, WING_D = 0x27406e, BEAK = 0xf0b63a, BOLT = 0x9fe8ff;
@@ -371,7 +399,7 @@ function dragon(): EnemyVisual {
   };
 }
 
-const BUILD: Record<EnemyId, () => EnemyVisual> = { goblin, skeleton, orc, knight, troll, dragon, shaman, bearer, bat, boss, wyrm, treant, giant, titan, lich, roc, infernal, herald };
+const BUILD: Record<EnemyId, () => EnemyVisual> = { goblin, skeleton, orc, knight, troll, dragon, shaman, bearer, bat, boss, wyrm, treant, giant, titan, lich, roc, golem, kraken, infernal, herald };
 const cache = new Map<EnemyId, EnemyVisual>();
 export function enemyVisual(id: EnemyId): EnemyVisual {
   let v = cache.get(id);

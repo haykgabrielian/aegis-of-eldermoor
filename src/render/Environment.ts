@@ -121,29 +121,45 @@ export class Environment {
     const verts: number[] = [], cols: number[] = [], idx: number[] = [];
     const road = new THREE.Color(pal.road), dirt = new THREE.Color(pal.dirt);
     const tmp = new THREE.Vector3();
-    const rows = map.n;
-    for (let i = 0; i < rows; i++) {
+    const W = ACROSS + 1;
+    // one ribbon per road: the main road whole, then each fork's own stretch (a hair higher, so it
+    // lies over the main road cleanly where the two meet)
+    map.routes.forEach((R, r) => {
+     const base = verts.length / 3 / W;
+     // a fork's ribbon runs on a little past each junction, to where it lies exactly on the main
+     // road, so it has no visible square end
+     const j0 = r ? Math.max(0, R.i0 - 24) : R.i0, j1 = r ? Math.min(R.n - 1, R.i1 + 24) : R.i1;
+     const M = map.routes[0];
+     for (let i = j0; i <= j1; i++) {
       const d = i * map.step;
       for (let a = 0; a <= ACROSS; a++) {
         const k = a / ACROSS;
         const lat = (k * 2 - 1) * ROAD_HALF;
-        map.pathPos(d, lat, tmp);
+        map.pathPos(d, lat, tmp, r);
         const edge = Math.abs(k * 2 - 1);
         const n = map.noise.n2(tmp.x * 0.9, tmp.z * 0.9);
-        verts.push(tmp.x, tmp.y + 0.1 - edge * edge * 0.05, tmp.z);
-        _c.copy(road).lerp(dirt, smoothstep(0.45, 1.0, edge) * 0.85);
+                // where a fork lies on the main road it takes the plain road colour, so its dirt edges and
+        // ruts do not draw lines across the junction
+        let on = 0;
+        if (r) {
+          let best = 1e9;
+          for (let q = 0; q < M.n; q += 2) { const dx = M.px[q] - tmp.x, dz = M.pz[q] - tmp.z, dd = dx * dx + dz * dz; if (dd < best) best = dd; }
+          on = 1 - smoothstep(ROAD_HALF * 0.6, ROAD_HALF * 1.05, Math.sqrt(best));
+        }
+        _c.copy(road).lerp(dirt, smoothstep(0.45, 1.0, edge) * 0.85 * (1 - on));
         // wheel ruts
-        const rut = Math.abs(Math.abs(k * 2 - 1) - 0.42) < 0.09 ? 0.9 : 1;
+        verts.push(tmp.x, tmp.y + 0.1 - edge * edge * 0.05 * (1 - on) + r * 0.015, tmp.z);
+        const rut = !on && Math.abs(Math.abs(k * 2 - 1) - 0.42) < 0.09 ? 0.9 : 1;
         _c.multiplyScalar((0.88 + n * 0.24) * rut);
         cols.push(_c.r, _c.g, _c.b);
       }
-    }
-    const W = ACROSS + 1;
-    for (let i = 0; i < rows - 1; i++)
+     }
+     for (let i = 0; i < j1 - j0; i++)
       for (let a = 0; a < ACROSS; a++) {
-        const p = i * W + a;
+        const p = (base + i) * W + a;
         idx.push(p, p + 1, p + W, p + 1, p + W + 1, p + W);
       }
+    });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
@@ -156,12 +172,15 @@ export class Environment {
 
     // scattered edge stones
     const stone = new Model().add(new THREE.DodecahedronGeometry(1, 0), STONE_L, { s: [1, 0.45, 0.8] }).build();
-    const count = Math.floor(map.length / 1.4);
+    // main road first, in the same order as ever; forks get their share after it
+    const mainCount = Math.floor(map.length / 1.4), count = Math.floor(map.roadLength / 1.4);
     const inst = new THREE.InstancedMesh(stone, MAT, count);
     const r = this.rand;
+    const forks = map.routes.slice(1);
     for (let i = 0; i < count; i++) {
-      const d = r() * map.length, side = r() < 0.5 ? -1 : 1;
-      map.pathPos(d, side * (ROAD_HALF + 0.1 + r() * 0.7), tmp);
+      const fk = i < mainCount ? null : forks[(i - mainCount) % forks.length];
+      const d = fk ? (fk.i0 + r() * (fk.i1 - fk.i0)) * map.step : r() * map.length, side = r() < 0.5 ? -1 : 1;
+      map.pathPos(d, side * (ROAD_HALF + 0.1 + r() * 0.7), tmp, fk ? map.routes.indexOf(fk) : 0);
       const s = 0.12 + r() * 0.22;
       _e.set(r() * 0.4, r() * 6.3, r() * 0.4);
       _m.compose(_p.set(tmp.x, tmp.y + 0.08, tmp.z), _q.setFromEuler(_e), _s.set(s, s, s));
@@ -233,6 +252,7 @@ export class Environment {
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = WATER_Y;
     if (clouds) mesh.scale.setScalar(5);
+    if (this.map.def.biome === 'coast') { mesh.scale.set(3, 3, 1); this.buildWreck(); }
     mesh.receiveShadow = !lava;
     this.group.add(mesh);
   }
@@ -243,11 +263,11 @@ export class Environment {
     const m = new Model();
     const a = new THREE.Vector3(), b = new THREE.Vector3();
     for (const span of map.bridges) {
-      const i0 = Math.max(0, span.i0 - 5), i1 = Math.min(map.n - 1, span.i1 + 5);
+      const rt = span.r, i0 = Math.max(0, span.i0 - 5), i1 = Math.min(map.routes[rt].n - 1, span.i1 + 5);
       let k = 0;
       for (let i = i0; i < i1; i += 2, k++) {
-        const yaw = map.pathPos(i * map.step, 0, a);
-        map.pathPos(Math.min(i + 2, i1) * map.step, 0, b);
+        const yaw = map.pathPos(i * map.step, 0, a, rt);
+        map.pathPos(Math.min(i + 2, i1) * map.step, 0, b, rt);
         const len = a.distanceTo(b) + 0.06;
         const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, cz = (a.z + b.z) / 2;
         const tx = Math.sin(yaw), tz = Math.cos(yaw);
@@ -262,12 +282,12 @@ export class Environment {
       const n = span.i1 - span.i0;
       for (const f of [0.22, 0.5, 0.78]) {
         const i = Math.round(span.i0 + n * f);
-        const yaw = map.pathPos(i * map.step, 0, a);
+        const yaw = map.pathPos(i * map.step, 0, a, rt);
         const top = a.y - 0.5, bot = -2.8;
         m.box(5.6, top - bot, 1.3, STONE_D, { p: [a.x, (top + bot) / 2, a.z], r: [0, yaw, 0], shade: 0.35 });
       }
       for (const i of [i0, i1]) {
-        const yaw = map.pathPos(i * map.step, 0, a);
+        const yaw = map.pathPos(i * map.step, 0, a, rt);
         const tx = Math.sin(yaw), tz = Math.cos(yaw);
         for (const side of [-1, 1]) {
           const x = a.x + tz * side * 2.75, z = a.z - tx * side * 2.75;
@@ -323,6 +343,29 @@ export class Environment {
   }
 
   // ------------------------------------------------------------- vegetation
+  /** A wrecked ship aground in the shallows of the pirate isles. */
+  private buildWreck() {
+    const map = this.map;
+    for (let k = 0; k < 60; k++) {
+      const a = k * 2.4, rad = 30 + k * 0.6, x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+      if (map.terrain(x, z) > -2.7 || map.tDP < 24 || map.tDP > 40) continue;
+      const m = new Model()
+        .box(2.8, 1.8, 8, WOOD_D, { p: [0, 0.3, 0], r: [0, 0, 0.42] })
+        .cone(1.5, 2.6, 4, WOOD_D, { p: [0, 0.3, 5.2], r: [Math.PI / 2, 0, 0.42] })
+        .box(3.0, 0.2, 8.2, WOOD, { p: [-0.35, 1.15, 0], r: [0, 0, 0.42] })
+        .cyl(0.16, 0.22, 7, 5, WOOD, { p: [-1.6, 4.2, 0.5], r: [0, 0, 0.42] })
+        .box(4.2, 0.14, 0.14, WOOD, { p: [-2.4, 6.0, 0.5], r: [0, 0, 0.42] })
+        .box(3.4, 2.4, 0.06, 0xd8d0bc, { p: [-1.9, 4.9, 0.5], r: [0, 0, 0.42], shade: 0.2 })
+        .box(1.5, 1.0, 0.05, 0x1c1c22, { p: [-3.3, 7.4, 0.5], r: [0, 0, 0.42], shade: 0 });
+      const mesh = new THREE.Mesh(m.build(), MAT);
+      mesh.position.set(x, WATER_Y - 0.3, z);
+      mesh.rotation.y = a;
+      mesh.castShadow = true;
+      this.group.add(mesh);
+      return;
+    }
+  }
+
   private buildVegetation() {
     const map = this.map, pal = this.pal, r = this.rand;
     // palm: curved trunk with drooping fronds
@@ -392,9 +435,15 @@ export class Environment {
       .cone(0.3, 1.7, 5, pal.leafB, { p: [0.5, 0.8, 0.15], r: [0.1, 0, -0.45], glow: 1.2 })
       .cone(0.26, 1.4, 5, pal.pine, { p: [-0.42, 0.65, -0.2], r: [-0.15, 0, 0.5], glow: 1.3 })
       .cone(0.2, 1.0, 5, pal.leafA, { p: [0.1, 0.5, 0.5], r: [0.55, 0, 0.1] });
+    // giant glowing mushroom for the caverns
+    const shroom = new Model()
+      .cyl(0.22, 0.36, 2.2, 6, pal.trunk, { p: [0, 1.1, 0] })
+      .ball(1.35, pal.leafA, { p: [0, 2.3, 0], s: [1, 0.48, 1], glow: 1.12 }, 1)
+      .cyl(0.12, 0.2, 1.0, 5, pal.trunk, { p: [0.95, 0.5, 0.3] })
+      .ball(0.62, pal.leafB, { p: [0.95, 1.05, 0.3], s: [1, 0.5, 1], glow: 1.3 }, 0);
     const biome = map.def.biome;
-    const pine = { desert: palm, jungle: canopy, mountain: fir, canyon: cactus, graveyard: dead, sky: canopy, volcano: dead, void: crystal }[biome];
-    const leaf = { desert: cactus, jungle: palm, mountain: snag, canyon: cactus, graveyard: willow, sky: fir, volcano: dead, void: crystal }[biome];
+    const pine = { desert: palm, jungle: canopy, mountain: fir, canyon: cactus, graveyard: dead, sky: canopy, volcano: dead, void: crystal, cave: shroom, coast: palm }[biome];
+    const leaf = { desert: cactus, jungle: palm, mountain: snag, canyon: cactus, graveyard: willow, sky: fir, volcano: dead, void: crystal, cave: crystal, coast: canopy }[biome];
     const bush = new Model()
       .ball(0.6, pal.bush, { p: [0, 0.35, 0], s: [1, 0.8, 1] }, 0)
       .ball(0.42, pal.bush, { p: [0.45, 0.28, 0.2], glow: 1.15 }, 0)
@@ -450,6 +499,12 @@ export class Environment {
       } else if (biome === 'canyon') {
         if (r() > forest * 0.22) continue;
         pines.push(item);
+      } else if (biome === 'coast') {
+        if (r() > forest * 0.5 + 0.14) continue;
+        r() < 0.85 ? pines.push(item) : leaves.push(item);
+      } else if (biome === 'cave') {
+        if (r() > forest * 0.4 + 0.06) continue;
+        r() < 0.55 ? pines.push(item) : leaves.push(item);
       } else if (biome === 'sky') {
         if (r() > forest * 0.45 + 0.1) continue;
         r() < 0.75 ? pines.push(item) : leaves.push(item);
@@ -463,7 +518,7 @@ export class Environment {
       const x = (r() * 2 - 1) * 120, z = (r() * 2 - 1) * 120;
       const h = free(x, z, 4.4, 4.4);
       if (h < -50 || h > 30) continue;
-      (r() < ({ desert: 0.6, jungle: 0.8, mountain: 0.2, canyon: 0.35, graveyard: 0.25, sky: 0.7, volcano: 0.15, void: 0.3 }[biome]) ? bushes : rocks).push({ x, y: h - 0.05, z, s: 0.5 + r() * r() * 1.4, rot: r() * 6.28, tint: 0.8 + r() * 0.4 });
+      (r() < ({ desert: 0.6, jungle: 0.8, mountain: 0.2, canyon: 0.35, graveyard: 0.25, sky: 0.7, volcano: 0.15, void: 0.3, cave: 0.3, coast: 0.7 }[biome]) ? bushes : rocks).push({ x, y: h - 0.05, z, s: 0.5 + r() * r() * 1.4, rot: r() * 6.28, tint: 0.8 + r() * 0.4 });
     }
     const place = (geo: THREE.BufferGeometry, items: Item[], shadow: boolean) => {
       if (!items.length) return;
@@ -536,7 +591,15 @@ export class Environment {
     const m = new Model();
     const a = new THREE.Vector3(), b = new THREE.Vector3();
     let any = false;
-    const nearBridge = (i: number) => map.bridges.some((s) => i > s.i0 - 16 && i < s.i1 + 16);
+    const nearBridge = (i: number) => map.bridges.some((s) => s.r === 0 && i > s.i0 - 16 && i < s.i1 + 16);
+    // a fence beside the main road must never run across the mouth of a fork
+    const onFork = (v: THREE.Vector3) => {
+      for (let q = 1; q < map.routes.length; q++) {
+        const R = map.routes[q];
+        for (let i = R.i0; i <= R.i1; i += 2) if ((R.px[i] - v.x) ** 2 + (R.pz[i] - v.z) ** 2 < 30) return true;
+      }
+      return false;
+    };
     for (const side of [-1, 1]) {
       let d = 14;
       while (d < map.length - 16) {
@@ -548,11 +611,12 @@ export class Environment {
             if (nearBridge(i)) continue;
             const yaw = map.pathPos(dd, side * 3.25, a);
             if (map.pads.some((p) => Math.hypot(p.x - a.x, p.z - a.z) < 3.6)) continue;
+            if (onFork(a)) continue;
             m.box(0.17, 1.0, 0.17, WOOD_D, { p: [a.x, a.y + 0.45, a.z], r: [0, yaw, 0.04 * (r() - 0.5) * 4] });
             any = true;
             if (k + 2.4 < run) {
               map.pathPos(dd + 2.4, side * 3.25, b);
-              if (map.pads.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < 3.6) || nearBridge(Math.round((dd + 2.4) / map.step))) continue;
+              if (map.pads.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < 3.6) || nearBridge(Math.round((dd + 2.4) / map.step)) || onFork(b)) continue;
               const len = a.distanceTo(b);
               const yy = Math.atan2(b.x - a.x, b.z - a.z);
               const pitch = -Math.atan2(b.y - a.y, Math.hypot(b.x - a.x, b.z - a.z));
@@ -696,6 +760,20 @@ export class Environment {
           m.gem(r * 0.42, 0xff8a3a, { p: [x, y + 0.6 + r * 0.5, z], s: [1, 1.4, 1], glow: 3, shade: 0 });
           return y + 0.6 + r * 1.1;
         }
+        case 'coast': { // lighthouse lantern glowing under a red cap
+          const h = r * 1.15 * hs;
+          m.cyl(r * 1.04, r * 1.04, 0.2, 10, 0xf6f2e8, { p: [x, y + 0.1, z], shade: 0 });
+          m.cyl(r * 0.6, r * 0.68, r * 0.7, 8, 0xffe9a0, { p: [x, y + 0.2 + r * 0.35, z], glow: 2.6, shade: 0 });
+          m.cone(r * 0.98, h, 8, pal.roof, { p: [x, y + 0.2 + r * 0.7 + h / 2, z] });
+          return y + 0.2 + r * 0.7 + h;
+        }
+        case 'cave': { // squat iron cap, banded in gold, under a forge-fire gem
+          const h = r * 0.9 * hs;
+          m.cyl(r * 1.12, r * 1.12, 0.3, 4, GOLD, { p: [x, y + 0.15, z], r: [0, PI / 4, 0], shade: 0 });
+          m.cyl(r * 0.5, r * 1.06, h, 4, pal.roof, { p: [x, y + 0.3 + h / 2, z], r: [0, PI / 4, 0] });
+          m.gem(r * 0.34, 0xffb347, { p: [x, y + 0.3 + h + r * 0.34, z], glow: 3, shade: 0 });
+          return y + 0.3 + h + r * 0.6;
+        }
         default: { // void: a great glowing crystal with shards at its foot
           const h = r * 1.5 * hs;
           m.gem(r * 0.9, 0x9fe8ff, { p: [x, y + h, z], s: [1, 1.9 * hs, 1], glow: 2.2, shade: 0 });
@@ -792,6 +870,15 @@ export class Environment {
         const a = (k / 6) * PI * 2 + 0.4;
         m.gem(0.45 + (k % 2) * 0.2, k % 2 ? 0xd8a8ff : 0x9fe8ff, { p: [Math.cos(a) * 5.6, 9 + (k % 3) * 1.6, Math.sin(a) * 5.6 - 1.4], s: [1, 2, 1], glow: 2.2, shade: 0 });
       }
+    } else if (biome === 'coast') {
+      // white string course, a striped awning over the gate and a pair of deck guns
+      m.cyl(3.4, 3.4, 0.2, 4, 0xf6f2e8, { p: [0, 8.2, -1.4], r: [0, PI / 4, 0], shade: 0 });
+      for (let k = -2; k <= 2; k++) m.box(0.92, 0.12, 2.0, k & 1 ? 0xf6f2e8 : pal.roof, { p: [k * 0.92, 6.2, W + 3.0], r: [0.35, 0, 0], shade: 0.3 });
+      for (const sx of [-1, 1]) m.cyl(0.2, 0.26, 1.7, 6, IRON, { p: [sx * 3.2, 5.6, W + 1.2], r: [PI / 2 - 0.15, 0, 0] });
+    } else if (biome === 'cave') {
+      // gold bands round the keep and braziers at its corners
+      for (const yy of [4.4, 8.2]) m.cyl(3.4, 3.4, 0.24, 4, GOLD, { p: [0, yy, -1.4], r: [0, PI / 4, 0], shade: 0 });
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.cyl(0.4, 0.26, 0.4, 6, IRON, { p: [sx * 3.4, 11.3, sz * 3.4 - 1.4] }).gem(0.3, 0xffb347, { p: [sx * 3.4, 11.8, sz * 3.4 - 1.4], glow: 3, shade: 0 });
     } else if (biome === 'jungle') {
       for (const sx of [-1, 1]) m.box(0.6, 5.5, 0.14, 0x3f8a2f, { p: [sx * 1.9, 7.4, 1.98], shade: 0.2 }).box(0.14, 4.2, 0.6, 0x3f8a2f, { p: [sx * 3.38, 8.0, -2.6], shade: 0.2 });
     }
@@ -817,7 +904,7 @@ export class Environment {
       for (const xx of [-2.6, 0, 2.6]) win.box(0.16, 5 + Math.abs(xx), 0.08, 0xffffff, { p: [xx, 2.6 + Math.abs(xx) * 0.5, 1.93], r: [0, 0, xx * 0.05], shade: 0 });
       for (const sx of [-1, 1]) win.box(0.08, 6, 0.16, 0xffffff, { p: [sx * 3.33, 3.2, -3.4], shade: 0 });
     }
-    const glowBy: Record<string, [number, number, number]> = { graveyard: [0.8, 2.4, 1.1], volcano: [3.0, 1.0, 0.25], void: [1.7, 1.2, 3.0], sky: [1.5, 2.1, 2.8], mountain: [2.6, 1.9, 0.9] };
+    const glowBy: Record<string, [number, number, number]> = { graveyard: [0.8, 2.4, 1.1], volcano: [3.0, 1.0, 0.25], void: [1.7, 1.2, 3.0], sky: [1.5, 2.1, 2.8], mountain: [2.6, 1.9, 0.9], cave: [3.0, 1.5, 0.4] };
     const wc = glowBy[biome] ?? [2.6, 1.7, 0.7];
     const wm = new THREE.Mesh(win.build(), new THREE.MeshBasicMaterial({ color: new THREE.Color(wc[0], wc[1], wc[2]) }));
     g.add(wm);
@@ -904,8 +991,9 @@ export class Environment {
 
   private buildClouds() {
     const r = this.rand;
-    if (this.map.def.biome === 'void') {
-      // a shell of stars instead of clouds: one draw call
+    const cave = this.map.def.biome === 'cave';
+    if (this.map.def.biome === 'void' || cave) {
+      // a shell of stars (glow-worms on the cavern roof) instead of clouds: one draw call
       const n = 1400, pos = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
         const a = r() * Math.PI * 2, e = Math.asin(r() * 1.1 - 0.25), rad = 620;
@@ -913,7 +1001,7 @@ export class Environment {
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      const stars = new THREE.Points(geo, new THREE.PointsMaterial({ color: new THREE.Color(1.6, 1.7, 2.2), size: 2.2, sizeAttenuation: false, fog: false, depthWrite: false }));
+      const stars = new THREE.Points(geo, new THREE.PointsMaterial({ color: cave ? new THREE.Color(0.5, 1.9, 1.7) : new THREE.Color(1.6, 1.7, 2.2), size: cave ? 2.6 : 2.2, sizeAttenuation: false, fog: false, depthWrite: false }));
       stars.frustumCulled = false;
       this.clouds.add(stars);
       this.group.add(this.clouds);
@@ -925,8 +1013,9 @@ export class Environment {
       const n = 4 + Math.floor(r() * 4);
       for (let k = 0; k < n; k++) m.ball(5 + r() * 5, 0xffffff, { p: [(k - n / 2) * 6 + r() * 3, r() * 2.5, (r() - 0.5) * 7], s: [1.2, 0.55, 1], shade: 0.3 }, 1);
       const mesh = new THREE.Mesh(m.build(), mat);
-      const a = r() * Math.PI * 2, rad = 120 + r() * 150;
-      mesh.position.set(Math.cos(a) * rad, 62 + r() * 40, Math.sin(a) * rad);
+      // beyond and above anywhere the camera can go, so a cloud never fills the screen
+      const a = r() * Math.PI * 2, rad = 200 + r() * 150;
+      mesh.position.set(Math.cos(a) * rad, 78 + r() * 44, Math.sin(a) * rad);
       mesh.rotation.y = r() * 3;
       mesh.scale.setScalar(1 + r() * 1.3);
       this.clouds.add(mesh);
@@ -998,5 +1087,6 @@ function setStone(biome: LevelMap['def']['biome']) {
   [STONE, STONE_D, STONE_L] = ({
     desert: [0xd9b98a, 0xb8946a, 0xead2a6], jungle: [0x9aa08c, 0x767c6a, 0xb6bba6], mountain: [0xa9a9a6, 0x84858a, 0xc4c6c8],
     canyon: [0xc9906a, 0xa06d4c, 0xdcae8a], graveyard: [0x7c7f8c, 0x5c5f6c, 0x9a9dab], sky: [0xd9dde6, 0xb4bac8, 0xf0f2f6], volcano: [0x6a6062, 0x4a4245, 0x857a7c], void: [0xa8a0d0, 0x8078ac, 0xc8c2ea],
+    cave: [0x7e869c, 0x5c6278, 0x9ca4ba], coast: [0xe8e0cc, 0xc4b89c, 0xf6f0e0],
   } as const)[biome] as unknown as [number, number, number];
 }

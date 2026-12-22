@@ -31,7 +31,16 @@ export interface LevelDef {
   startGold: number;
   lives: number;
   ambient: 'motes' | 'snow' | 'embers';
-  biome: 'desert' | 'jungle' | 'mountain' | 'canyon' | 'graveyard' | 'sky' | 'volcano' | 'void';
+  biome: 'desert' | 'jungle' | 'mountain' | 'canyon' | 'graveyard' | 'sky' | 'volcano' | 'void' | 'cave' | 'coast';
+  /** Name of the main road, shown where routes are told apart. */
+  roadName?: string;
+  /**
+   * Extra routes. Each is a full road from the portal to the citadel that repeats the main road's
+   * first and last waypoints (at least three each) and differs in between.
+   */
+  forks?: { name: string; path: [number, number][] }[];
+  /** Crossroads mode: the same realm on a different, longer road that forks. Replaces path and adds forks. */
+  cross?: { roadName: string; desc: string; path: [number, number][]; forks: { name: string; path: [number, number][] }[]; river?: [number, number][]; camYaw?: number; hpMul?: number };
   /** Flyer speed multiplier, for realms where the straight flight line is unusually short. */
   flySpeed?: number;
   /** The realm's own guardian, who leads the final wave in place of the Warlord. */
@@ -48,6 +57,19 @@ export const LEVELS: LevelDef[] = [
     path: [[-70, -42], [-48, -44], [-26, -32], [-27, -10], [-44, 6], [-40, 28], [-17, 35], [1, 21], [0, -2], [9, -24], [30, -30], [45, -15], [39, 8], [41, 30]],
     river: [[24, -130], [19, -70], [21, -42], [20, -27], [23, -8], [18, 8], [21, 24], [15, 44], [19, 70], [26, 130]],
     hpMul: 0.87, startGold: 280, lives: 20, ambient: 'motes', biome: 'desert', camYaw: 0.55,
+    // Crossroads: a road of its own, longer than the classic one, from a portal in the north-west
+    // dunes to a citadel in the south-east. It forks twice. The dune pass cuts inside the western
+    // loop; the oasis ford crosses the river early and skips the northern loop.
+    cross: {
+      roadName: 'Long road',
+      hpMul: 1.1,
+      desc: 'A new, longer road across the dunes. It forks twice and each enemy group picks its way, so watch the wave panel to see which roads will be busy.',
+      path: [[-72, 30], [-52, 36], [-36, 22], [-40, 0], [-54, -18], [-44, -38], [-22, -42], [-6, -26], [-8, -4], [-4, 18], [4, 38], [22, 46], [34, 44], [46, 28], [38, 8], [48, -12], [44, -32]],
+      forks: [
+        { name: 'Dune pass', path: [[-72, 30], [-52, 36], [-36, 22], [-22, 14], [-26, -4], [-20, -20], [-6, -26], [-8, -4], [-4, 18], [4, 38], [22, 46], [34, 44], [46, 28], [38, 8], [48, -12], [44, -32]] },
+        { name: 'Oasis ford', path: [[-72, 30], [-52, 36], [-36, 22], [-40, 0], [-54, -18], [-44, -38], [-22, -42], [-6, -26], [-8, -4], [-4, 18], [10, 12], [24, 10], [38, 8], [48, -12], [44, -32]] },
+      ],
+    },
     finale: { boss: 'wyrm', wave: 'The Dune Wyrm Rises', hint: 'The Dune Wyrm dives under the sand, where nothing can hit it, and surfaces further along. Keep firepower near the end of the road.' },
     palette: {
       grassA: 0xe3ba74, grassB: 0xd19d59, dirt: 0xa9814f, road: 0x9c7a56, rock: 0xb5653f, sand: 0xcdbb84, snow: 0xf2dcae, snowLine: 26,
@@ -66,6 +88,17 @@ export const LEVELS: LevelDef[] = [
     difficulty: 'Seasoned', seed: 4242,
     path: [[-78, -40], [-58, -41], [-34, -42], [-6, -45], [24, -42], [46, -28], [54, -2], [46, 24], [24, 40], [-2, 43], [-24, 31], [-31, 10], [-27, -8], [-10, -3]],
     river: [[-52, -130], [-48, -80], [-47, -41], [-50, -10], [-46, 20], [-52, 50], [-48, 90], [-50, 130]],
+    // Crossroads: a road of its own, longer than the classic one, with two forks.
+    cross: {
+      roadName: "Canopy road",
+      hpMul: 0.9,
+      desc: "A new, longer road from the eastern jungle to a temple in the south-west. It forks twice, and each enemy group picks its way.",
+      path: [[72, 44], [50, 46], [30, 34], [34, 12], [52, 0], [50, -24], [30, -40], [8, -34], [6, -12], [-6, 8], [4, 30], [-14, 44], [-34, 34], [-34, 12], [-24, -6], [-28, -26]],
+      forks: [
+        { name: "Vine cut", path: [[72, 44], [50, 46], [30, 34], [34, 12], [36, -8], [24, -24], [8, -34], [6, -12], [-6, 8], [4, 30], [-14, 44], [-34, 34], [-34, 12], [-24, -6], [-28, -26]] },
+        { name: "Hunter trail", path: [[72, 44], [50, 46], [30, 34], [34, 12], [52, 0], [50, -24], [30, -40], [8, -34], [6, -12], [-6, 8], [-18, 20], [-34, 12], [-24, -6], [-28, -26]] },
+      ],
+    },
     hpMul: 0.8, startGold: 290, lives: 20, ambient: 'motes', biome: 'jungle', flySpeed: 0.62, camYaw: 0.2,
     finale: { boss: 'treant', wave: 'The Elder Treant Wakes', hint: 'The Elder Treant binds nearby towers in vines and regrows its bark. Poison stops the regrowth.' },
     palette: {
@@ -85,6 +118,17 @@ export const LEVELS: LevelDef[] = [
     difficulty: 'Hard', seed: 9001,
     path: [[-72, -46], [-40, -46], [-6, -44], [30, -46], [46, -32], [36, -16], [-5, -14], [-36, -16], [-50, -1], [-36, 15], [0, 14], [30, 16], [46, 29], [34, 43], [8, 44], [-18, 44]],
     river: [[-4, -130], [-7, -70], [-5, -44], [-3, -28], [-5, -14], [3, -1], [24, 1], [60, -2], [130, 1]],
+    // Crossroads: a road of its own, longer than the classic one, with two forks.
+    cross: {
+      roadName: "High road",
+      hpMul: 0.92,
+      desc: "A new, longer road down from the north-east peaks to a keep between the rivers. It forks twice, and each enemy group picks its way.",
+      path: [[70, 40], [48, 44], [26, 34], [30, 14], [10, 12], [-10, 26], [-30, 38], [-50, 26], [-46, 4], [-26, -4], [-30, -24], [-46, -40], [-24, -50], [-2, -46], [20, -50], [42, -42], [48, -24], [30, -20]],
+      forks: [
+        { name: "Goat track", path: [[70, 40], [48, 44], [26, 34], [30, 14], [10, 12], [-12, 8], [-32, 12], [-46, 4], [-26, -4], [-30, -24], [-46, -40], [-24, -50], [-2, -46], [20, -50], [42, -42], [48, -24], [30, -20]] },
+        { name: "Ice gully", path: [[70, 40], [48, 44], [26, 34], [30, 14], [10, 12], [-10, 26], [-30, 38], [-50, 26], [-46, 4], [-26, -4], [-30, -24], [-22, -38], [-24, -50], [-2, -46], [20, -50], [42, -42], [48, -24], [30, -20]] },
+      ],
+    },
     hpMul: 0.91, startGold: 300, lives: 20, ambient: 'snow', biome: 'mountain', camYaw: -0.35,
     finale: { boss: 'giant', wave: 'The Frost Giant Descends', hint: 'Towers near the Frost Giant fire slower and it freezes your strongest tower. It cannot be slowed; arcane hurts it most.' },
     palette: {
@@ -104,6 +148,17 @@ export const LEVELS: LevelDef[] = [
     difficulty: 'Veteran', seed: 2718,
     path: [[-74, -30], [-40, -32], [0, -30], [36, -28], [54, -10], [40, 10], [0, 8], [-36, 10], [-54, 28], [-40, 44], [-10, 46], [20, 44]],
     river: [[-10, -130], [-13, -70], [-12, -31], [-10, -10], [-12, 9], [-14, 28], [-12, 46], [-10, 80], [-12, 130]],
+    // Crossroads: a road of its own, longer than the classic one, with two forks.
+    cross: {
+      roadName: "Rim road",
+      hpMul: 1.05,
+      desc: "A new, longer road from the eastern rim, across the river, to a fort in the north-west. It forks twice, and each enemy group picks its way.",
+      path: [[72, 38], [50, 44], [28, 36], [10, 22], [26, 6], [48, 10], [56, -10], [42, -28], [22, -36], [2, -44], [-22, -42], [-31, -43], [-44, -44], [-56, -26], [-42, -10], [-26, 4], [-44, 16], [-40, 36]],
+      forks: [
+        { name: "Dry wash", path: [[72, 38], [50, 44], [28, 36], [10, 22], [8, 0], [14, -20], [22, -36], [2, -44], [-22, -42], [-31, -43], [-44, -44], [-56, -26], [-42, -10], [-26, 4], [-44, 16], [-40, 36]] },
+        { name: "Mule path", path: [[72, 38], [50, 44], [28, 36], [10, 22], [26, 6], [48, 10], [56, -10], [42, -28], [22, -36], [2, -44], [-22, -42], [-31, -43], [-30, -24], [-42, -10], [-26, 4], [-44, 16], [-40, 36]] },
+      ],
+    },
     hpMul: 0.85, startGold: 310, lives: 20, ambient: 'motes', biome: 'canyon', camYaw: 0.1,
     finale: { boss: 'titan', wave: 'The Canyon Wakes', hint: 'The Rockslide Titan buries towers under boulders and shrugs off bolts and shells. Arcane and lightning cut through stone.' },
     palette: {
@@ -123,6 +178,17 @@ export const LEVELS: LevelDef[] = [
     difficulty: 'Brutal', seed: 6661,
     path: [[-74, 38], [-54, 40], [-40, 26], [-40, 2], [-42, -22], [-28, -40], [-10, -34], [-8, -8], [-6, 16], [8, 36], [26, 30], [28, 4], [30, -22], [42, -40], [54, -32]],
     river: [[-130, -6], [-80, -4], [-40, -7], [-8, -5], [28, -4], [50, 6], [80, 14], [130, 16]],
+    // Crossroads: a road of its own, longer than the classic one, with two forks.
+    cross: {
+      roadName: "Funeral road",
+      hpMul: 1.22,
+      desc: "A new, longer road that crosses the dark river three times on its way to a hold in the north-east. It forks twice, and each enemy group picks its way.",
+      path: [[-72, -42], [-50, -46], [-30, -34], [-36, -12], [-30, 10], [-48, 24], [-40, 44], [-18, 46], [-4, 30], [4, 12], [6, -12], [4, -20], [-8, -30], [10, -46], [32, -40], [42, -20], [50, 2], [52, 24], [36, 36]],
+      forks: [
+        { name: "Crypt lane", path: [[-72, -42], [-50, -46], [-30, -34], [-36, -12], [-30, 10], [-48, 24], [-28, 30], [-4, 30], [4, 12], [6, -12], [4, -20], [-8, -30], [10, -46], [32, -40], [42, -20], [50, 2], [52, 24], [36, 36]] },
+        { name: "Gallows path", path: [[-72, -42], [-50, -46], [-30, -34], [-36, -12], [-30, 10], [-48, 24], [-40, 44], [-18, 46], [-4, 30], [4, 12], [6, -12], [4, -20], [20, -22], [42, -20], [50, 2], [52, 24], [36, 36]] },
+      ],
+    },
     hpMul: 1, startGold: 320, lives: 20, ambient: 'motes', biome: 'graveyard', camYaw: 0.9,
     finale: { boss: 'lich', wave: 'The Lich King Rides', hint: 'The Lich King raises husks all the way down the road and heals when they fall near him. Kill him fast; poison barely touches him.' },
     palette: {
@@ -142,6 +208,17 @@ export const LEVELS: LevelDef[] = [
     difficulty: 'Nightmare', seed: 3141,
     path: [[-74, -40], [-50, -42], [-28, -34], [-6, -38], [18, -42], [40, -34], [46, -14], [30, 0], [8, -4], [-14, -8], [-38, -2], [-46, 18], [-30, 34], [-6, 36], [16, 32], [38, 38]],
     river: [[2, -130], [0, -70], [3, -40], [-2, -20], [-1, -6], [3, 14], [1, 34], [-2, 60], [0, 130]],
+    // Crossroads: a road of its own, longer than the classic one, with two forks.
+    cross: {
+      roadName: "Cloud road",
+      hpMul: 1.4,
+      desc: "A new, longer chain of isles from the north-east down to a palace in the south-west. It forks twice, and each enemy group picks its way.",
+      path: [[72, 42], [50, 44], [30, 34], [10, 40], [-12, 44], [-32, 36], [-40, 16], [-22, 6], [-2, 12], [18, 6], [38, 12], [54, -2], [46, -22], [24, -30], [2, -26], [-20, -34], [-42, -38]],
+      forks: [
+        { name: "Blossom bridge", path: [[72, 42], [50, 44], [30, 34], [10, 40], [-12, 44], [-22, 24], [-22, 6], [-2, 12], [18, 6], [38, 12], [54, -2], [46, -22], [24, -30], [2, -26], [-20, -34], [-42, -38]] },
+        { name: "Wind stair", path: [[72, 42], [50, 44], [30, 34], [10, 40], [-12, 44], [-32, 36], [-40, 16], [-22, 6], [-2, 12], [18, 6], [38, 12], [34, -10], [24, -30], [2, -26], [-20, -34], [-42, -38]] },
+      ],
+    },
     hpMul: 0.98, startGold: 330, lives: 20, ambient: 'motes', biome: 'sky', camYaw: -0.5,
     finale: { boss: 'roc', wave: 'Wings of the Storm', hint: 'The Storm Roc flies straight to the citadel. Cannons and poison cannot reach it, and its gales blow arrows aside. Bring ice, magic and lightning.' },
     palette: {
@@ -161,6 +238,17 @@ export const LEVELS: LevelDef[] = [
     difficulty: 'Legendary', seed: 9002,
     path: [[70, -52], [44, -53], [14, -47], [-14, -46], [-36, -47], [-50, -32], [-46, -8], [-28, 4], [-12, 1], [8, -8], [26, -14], [41, -3], [41, 16], [24, 28], [10, 29], [-10, 31], [-30, 36]],
     river: [[-12, -130], [-15, -75], [-14, -46], [-11, -24], [-12, 1], [-2, 14], [9, 29], [13, 50], [11, 80], [14, 130]],
+    // Crossroads: a road of its own, longer than the classic one, with two forks.
+    cross: {
+      roadName: "Ash road",
+      hpMul: 0.85,
+      desc: "A new, longer road from the north-west, over the lava, to a fortress in the north-east. It forks twice, and each enemy group picks its way.",
+      path: [[-72, 40], [-52, 46], [-34, 34], [-40, 14], [-58, 2], [-54, -20], [-36, -36], [-12, -44], [10, -40], [30, -48], [48, -36], [52, -14], [34, -2], [14, -12], [8, 8], [26, 20], [46, 12], [56, 32], [40, 44]],
+      forks: [
+        { name: "Cinder cut", path: [[-72, 40], [-52, 46], [-34, 34], [-40, 14], [-34, -10], [-36, -36], [-12, -44], [10, -40], [30, -48], [48, -36], [52, -14], [34, -2], [14, -12], [8, 8], [26, 20], [46, 12], [56, 32], [40, 44]] },
+        { name: "Obsidian stair", path: [[-72, 40], [-52, 46], [-34, 34], [-40, 14], [-58, 2], [-54, -20], [-36, -36], [-12, -44], [10, -40], [22, -26], [14, -12], [8, 8], [26, 20], [46, 12], [56, 32], [40, 44]] },
+      ],
+    },
     hpMul: 0.95, startGold: 340, lives: 20, ambient: 'embers', biome: 'volcano', camYaw: 2.4,
     finale: { boss: 'infernal', wave: 'The Infernal Lord Ascends', hint: 'Everything near the Infernal Lord moves faster and his eruptions stun towers. Frost hurts him most.' },
     palette: {
@@ -175,11 +263,82 @@ export const LEVELS: LevelDef[] = [
     },
   },
   {
+    id: 'cave', name: 'Glimmerdeep', subtitle: 'The Crystal Caverns',
+    desc: 'A cavern under the mountains, lit by crystals and giant mushrooms. The road coils inward around the hold, so one tower can watch several turns.',
+    difficulty: 'Epic', seed: 6161,
+    path: [[74, 52], [44, 48], [10, 56], [-28, 52], [-52, 30], [-56, -2], [-44, -26], [-14, -34], [14, -30], [30, -10], [28, 14], [10, 28], [-8, 16]],
+    river: [[-18, -130], [-22, -80], [-25, -50], [-26, -31], [-32, -12], [-36, 8], [-39, 28], [-42, 42], [-46, 70], [-44, 130]],
+    // Crossroads: a road of its own, longer than the classic one, with two forks.
+    cross: {
+      roadName: "Deep road",
+      hpMul: 1.1,
+      desc: "A new, longer road that crosses the glowing stream twice before it reaches the hold. It forks twice, and each enemy group picks its way.",
+      path: [[66, 44], [44, 48], [24, 38], [30, 16], [48, 4], [44, -18], [24, -28], [6, -14], [-12, -26], [-10, -48], [-30, -56], [-48, -44], [-56, -22], [-52, 0], [-34, 16], [-18, 30], [-2, 22]],
+      forks: [
+        { name: "Crystal vein", path: [[66, 44], [44, 48], [24, 38], [30, 16], [26, -6], [24, -28], [6, -14], [-12, -26], [-10, -48], [-30, -56], [-48, -44], [-56, -22], [-52, 0], [-34, 16], [-18, 30], [-2, 22]] },
+        { name: "Miners' drift", path: [[66, 44], [44, 48], [24, 38], [30, 16], [48, 4], [44, -18], [24, -28], [6, -14], [-12, -26], [-34, -24], [-56, -22], [-52, 0], [-34, 16], [-18, 30], [-2, 22]] },
+      ],
+    },
+    hpMul: 1.1, startGold: 350, lives: 20, ambient: 'motes', biome: 'cave', camYaw: -2.0, flySpeed: 0.7,
+    finale: { boss: 'golem', wave: 'The Crystal Golem Wakes', hint: 'The Crystal Golem takes half damage until its shell breaks at half health, then it charges. Cannons crack crystal best.' },
+    palette: {
+      grassA: 0x66606e, grassB: 0x524c5c, dirt: 0x4a4450, road: 0xc4bca8, rock: 0x36323e, sand: 0x4a6e7c, snow: 0x8aa0c8, snowLine: 70,
+      water: 0x1a8a9a, waterGlow: 0x18c0c0, waterOpacity: 0.9,
+      skyTop: 0x04050a, skyHorizon: 0x0e1626, sun: 0xc4dcff, sunIntensity: 2.7, sunDir: [0.3, 0.85, 0.3],
+      hemiSky: 0xa4a8cc, hemiGround: 0x4a3a52, hemiIntensity: 1.6,
+      fog: 0x0c101c, fogNear: 105, fogFar: 360,
+      leafA: 0x1fb8a8, leafB: 0x9a5ae8, pine: 0xffb04a, trunk: 0x9a94a4, bush: 0x2aa898,
+      flowers: [0x7af0ff, 0xffd070, 0xe0a0ff], cloud: 0x1a2438, roof: 0x3a3f4c, banner: 0xf0a030,
+      mote: 0x9af0e0, exposure: 1.22,
+    },
+  },
+  {
+    id: 'coast', name: 'Corsair Coast', subtitle: 'The Pirate Isles',
+    desc: 'Four islands in a bright sea, joined by three bridges and thin spits of sand. Dry land is scarce, so every build spot counts.',
+    difficulty: 'Fabled', seed: 7373,
+    path: [[-74, -44], [-52, -46], [-40, -30], [-40, -8], [-40, 14], [-30, 34], [-8, 42], [8, 30], [10, 10], [10, -12], [16, -34], [36, -44], [56, -36], [60, -14], [58, 10], [50, 30], [34, 44]],
+    river: [[-130, 2], [-80, 0], [-56, -2], [-40, 1], [-16, 3], [10, 0], [34, -3], [60, 0], [84, 2], [130, 0]],
+    // Crossroads: a road of its own, longer than the classic one, with two forks.
+    cross: {
+      roadName: "Coast road",
+      hpMul: 1.35,
+      desc: "A new, longer road across more islands, over the channel three times, to a fort in the south-west. It forks twice, and each enemy group picks its way.",
+      path: [[72, 42], [50, 46], [30, 36], [36, 16], [18, 10], [14, -12], [14, -20], [30, -26], [22, -46], [0, -40], [-8, -18], [-20, 6], [-10, 26], [-28, 42], [-48, 34], [-54, 14], [-46, -8], [-56, -28], [-40, -42]],
+      forks: [
+        { name: "Smugglers' cut", path: [[72, 42], [50, 46], [30, 36], [36, 16], [18, 10], [14, -12], [14, -20], [6, -28], [0, -40], [-8, -18], [-20, 6], [-10, 26], [-28, 42], [-48, 34], [-54, 14], [-46, -8], [-56, -28], [-40, -42]] },
+        { name: "Palm walk", path: [[72, 42], [50, 46], [30, 36], [36, 16], [18, 10], [14, -12], [14, -20], [30, -26], [22, -46], [0, -40], [-8, -18], [-20, 6], [-10, 26], [-32, 24], [-54, 14], [-46, -8], [-56, -28], [-40, -42]] },
+      ],
+    },
+    hpMul: 0.9, startGold: 350, lives: 20, ambient: 'motes', biome: 'coast', camYaw: 0.3,
+    finale: { boss: 'kraken', wave: 'The Kraken Comes Ashore', hint: 'The Kraken drags the two nearest towers under for a few seconds. Spread your towers out and bring lightning.' },
+    palette: {
+      grassA: 0x7cc46a, grassB: 0x5fae5c, dirt: 0xb89a66, road: 0xd8c39a, rock: 0x8a8a84, sand: 0xf0dca0, snow: 0xffffff, snowLine: 60,
+      water: 0x1fa8c4, waterGlow: 0x000000, waterOpacity: 1,
+      skyTop: 0x2a8ae6, skyHorizon: 0xcdeeff, sun: 0xfff4d6, sunIntensity: 3.0, sunDir: [0.5, 0.75, 0.35],
+      hemiSky: 0xd0e8ff, hemiGround: 0xc8b480, hemiIntensity: 1.0,
+      fog: 0xbfe4f4, fogNear: 220, fogFar: 640,
+      leafA: 0x4fa84a, leafB: 0x6cc05a, pine: 0x3f9a44, trunk: 0x8a6a42, bush: 0x5aa04a,
+      flowers: [0xff7a9a, 0xffe070, 0xffffff], cloud: 0xffffff, roof: 0xc8402f, banner: 0x1f3a6a,
+      mote: 0xffffff, exposure: 0.98,
+    },
+  },
+  {
     id: 'void', name: 'Starfall Reach', subtitle: 'The Astral Void',
     desc: 'Shards of a broken world adrift among the stars, bound by three bridges over a sea of nebula. The last battle is fought beyond the sky.',
     difficulty: 'Mythic', seed: 4242,
     path: [[-76, 0], [-56, -4], [-44, -26], [-22, -40], [4, -36], [14, -14], [0, 6], [-22, 12], [-34, 32], [-14, 46], [14, 44], [36, 30], [44, 6], [40, -18], [54, -36]],
     river: [[-8, -130], [-6, -70], [-9, -38], [-7, -10], [-9, 9], [-6, 30], [-8, 45], [-10, 80], [-8, 130]],
+    // Crossroads: a road of its own, longer than the classic one, with two forks.
+    cross: {
+      roadName: "Star road",
+      hpMul: 1.0,
+      desc: "A new, longer path of shards from the east to a citadel in the west. It forks twice, and each enemy group picks its way.",
+      path: [[74, 6], [54, 12], [40, 30], [20, 42], [4, 30], [10, 8], [28, -4], [46, -14], [40, -36], [18, -44], [-4, -40], [-26, -46], [-44, -34], [-40, -12], [-24, 0], [-28, 22], [-48, 28]],
+      forks: [
+        { name: "Comet trail", path: [[74, 6], [54, 12], [40, 30], [20, 42], [4, 30], [10, 8], [28, -4], [20, -24], [18, -44], [-4, -40], [-26, -46], [-44, -34], [-40, -12], [-24, 0], [-28, 22], [-48, 28]] },
+        { name: "Rift walk", path: [[74, 6], [54, 12], [40, 30], [20, 42], [4, 30], [10, 8], [28, -4], [46, -14], [40, -36], [18, -44], [-4, -40], [-26, -46], [-22, -22], [-24, 0], [-28, 22], [-48, 28]] },
+      ],
+    },
     hpMul: 0.82, startGold: 350, lives: 20, ambient: 'motes', biome: 'void', camYaw: 0.4,
     finale: { boss: 'herald', wave: 'The Herald of the Void', hint: 'The Void Herald opens rifts ahead of itself and blinks forward when wounded. Keep strong towers near the citadel.' },
     palette: {
