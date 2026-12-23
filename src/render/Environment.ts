@@ -716,7 +716,7 @@ export class Environment {
           for (let k = 0; k < 3; k++) {
             const w = r * (1.06 - k * 0.3);
             m.cyl(w, w, t, 4, k === 2 ? pal.roof : STONE_L, { p: [x, y + t * (k + 0.5), z], r: [0, PI / 4, 0] });
-            m.cyl(w * 1.12, w * 1.12, 0.16, 4, pal.roof, { p: [x, y + t * (k + 1) - 0.08, z], r: [0, PI / 4, 0], shade: 0 });
+            m.cyl(w * 1.12, w * 1.12, 0.16, 4, pal.roof, { p: [x, y + t * (k + 1) - 0.03, z], r: [0, PI / 4, 0], shade: 0 });
           }
           m.gem(r * 0.2, GOLD, { p: [x, y + t * 3 + r * 0.2, z], s: [1, 1.5, 1], shade: 0 });
           return y + t * 3 + r * 0.5;
@@ -724,7 +724,7 @@ export class Environment {
         case 'mountain': { // steep slate spire with a snow cap
           const h = r * 2.3 * hs;
           m.cone(r, h, 8, pal.roof, { p: [x, y + h / 2, z] });
-          m.cone(r * 0.56, h * 0.52, 8, 0xf4f8ff, { p: [x, y + h * 0.745, z], shade: 0 });
+          m.cone(r * 0.6, h * 0.54, 8, 0xf4f8ff, { p: [x, y + h * 0.78, z], shade: 0 });
           return y + h;
         }
         case 'canyon': { // flat adobe top: timber beams and a low cloth canopy
@@ -747,7 +747,7 @@ export class Environment {
           const h = r * 1.7 * hs;
           m.cyl(r * 1.04, r * 1.04, 0.16, 10, GOLD, { p: [x, y + 0.08, z], shade: 0 });
           m.cone(r * 0.96, h, 10, 0xf0f4fa, { p: [x, y + 0.16 + h / 2, z] });
-          m.cone(r * 0.5, h * 0.5, 10, pal.roof, { p: [x, y + 0.2 + h * 0.76, z], shade: 0 });
+          m.cone(r * 0.55, h * 0.52, 10, pal.roof, { p: [x, y + 0.2 + h * 0.8, z], shade: 0 });
           m.gem(r * 0.26, 0xbfeeff, { p: [x, y + h + r * 0.75, z], s: [1, 1.6, 1], glow: 2.4, shade: 0 });
           return y + h + r * 0.3;
         }
@@ -823,12 +823,12 @@ export class Environment {
     m.box(6.4, 0.5, 4.0, STONE_D, { p: [0, 7.2, W + 0.3], shade: 0 });
     for (let k = 0; k < 4; k++) m.box(0.9, 0.7, 0.5, STONE_L, { p: [(k - 1.5) * 1.6, 7.8, W + 2.05], shade: 0 });
     m.box(3.0, 3.9, 0.5, 0x15100c, { p: [0, 1.95, W + 1.85], shade: 0 });
-    m.cyl(1.5, 1.5, 0.5, 12, 0x15100c, { p: [0, 3.9, W + 1.85], r: [Math.PI / 2, 0, 0], shade: 0 });
-    m.box(2.7, 3.6, 0.2, WOOD_D, { p: [0, 1.8, W + 2.0] });
-    for (const yy of [0.9, 2.3]) m.box(2.8, 0.2, 0.25, IRON, { p: [0, yy, W + 2.05], shade: 0 });
-    for (let k = -2; k <= 2; k++) m.box(0.1, 1.5, 0.12, IRON, { p: [k * 0.55, 4.1, W + 2.08], shade: 0 });
-    m.box(1.4, 1.7, 0.12, pal.banner, { p: [0, 5.6, W + 2.05], shade: 0.4 });
-    m.gem(0.36, GOLD, { p: [0, 5.75, W + 2.15], s: [1, 1.2, 0.4] });
+    m.cyl(1.5, 1.5, 0.46, 12, 0x15100c, { p: [0, 3.9, W + 1.85], r: [Math.PI / 2, 0, 0], shade: 0 });
+    m.box(2.7, 3.6, 0.2, WOOD_D, { p: [0, 1.8, W + 2.1] });
+    for (const yy of [0.9, 2.3]) m.box(2.8, 0.2, 0.25, IRON, { p: [0, yy, W + 2.16], shade: 0 });
+    for (let k = -2; k <= 2; k++) m.box(0.1, 1.15, 0.12, IRON, { p: [k * 0.55, 4.3, W + 2.12], shade: 0 });
+    m.box(1.4, 1.5, 0.12, pal.banner, { p: [0, 6.25, W + 2.1], shade: 0.4 });
+    m.gem(0.36, GOLD, { p: [0, 6.3, W + 2.2], s: [1, 1.2, 0.4] });
     for (const sx of [-1, 1]) {
       m.cyl(1.0, 1.15, 8.6, 8, STONE, { p: [sx * 3.2, 4.3, W + 1.7] });
       m.cyl(1.3, 1.0, 0.5, 8, STONE_D, { p: [sx * 3.2, 8.8, W + 1.7], shade: 0 });
@@ -1071,7 +1071,7 @@ export class Environment {
       this.flames.setMatrixAt(i, _m);
     }
     this.flames.instanceMatrix.needsUpdate = true;
-    this.lights[0].intensity = 28 + 8 * Math.sin(time * 11) * Math.sin(time * 7.1);
+    this.lights[0].intensity = 28 + 2.5 * Math.sin(time * 3.1) * Math.sin(time * 1.7);
     this.portalDisc.rotation.z = time * 0.3;
   }
 
