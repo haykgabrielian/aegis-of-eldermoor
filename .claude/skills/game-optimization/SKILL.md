@@ -82,4 +82,4 @@ Verdant Coil 120 FPS average / 107.5 1% low, 196 draw calls, 559k triangles. Ver
 Verdant Coil is still the tightest realm: about 41k triangles free, 24k on its crossroads. JS 218.6 kB gzipped of 225.
 
 ## Time Challenge (2026-12-23)
-`?bench=N&t` puts waves 7-9 on the road together with every spot level III. Chrome, 3456x1812, 120 Hz, M4 Pro: Verdant Coil 119.7 FPS average / 106.4 1% low, 226 draw calls, 565k triangles, 54 enemies; Stormcrown Pass 119.8 / 107.5, 239 calls, 425k triangles. `TRIAL_MAX_WAVES` is part of the drawing budget: re-measure before raising it. JS 220.7 kB gzipped of 225.
+`?bench=N&t` plays an endless Time Challenge ahead until the road holds its limit of 60 enemies, every spot level III, then measures. Chrome, 3456x1812, 120 Hz, M4 Pro: Verdant Coil 120 FPS average / 107.5 1% low, 233 draw calls, 577k triangles; Stormcrown Pass 120 / 107.5, 241 calls, 438k triangles. `TRIAL_MAX_FOES` is part of the drawing budget: Verdant has about 23k triangles left, so re-measure before raising it. JS 220.4 kB gzipped of 225.

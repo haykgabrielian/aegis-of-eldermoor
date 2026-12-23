@@ -20,7 +20,7 @@ import { ProjectileSystem } from './Projectiles';
 import { Tower, WEAR_MAX } from './Towers';
 import { ThrownSystem } from './Thrown';
 import { loadJSON, saveJSON } from '../core/util';
-import { TRIAL_MAX_WAVES, TRIAL_WAVES, Medal, medalFor, rushBonus, waveGap } from '../config/timeTrial';
+import { TRIAL_GAP, TRIAL_MAX_FOES, Medal, medalFor } from '../config/timeTrial';
 import { WIND } from '../render/geo';
 
 export type Phase = 'menu' | 'intro' | 'prep' | 'wave' | 'won' | 'lost';
@@ -52,7 +52,7 @@ export interface UIHooks {
 interface Spawn { t: number; type: EnemyId; hp: number; r: number; w: number }
 
 /** How a finished Time Challenge went. `best` is the record before this run. */
-export interface TrialResult { time: number; medal: Medal; best: number | null; record: boolean }
+export interface TrialResult { time: number; medal: Medal | null; best: number | null; record: boolean }
 
 const noHooks: UIHooks = { damageText() {}, goldText() {}, toast() {}, banner() {}, selectionChanged() {}, phaseChanged() {}, castleHit() {}, hint() {} };
 
@@ -157,14 +157,14 @@ export class Game {
   private spawnQ: Spawn[] = [];
   /** Crossroads mode: the realm is played on its branching road. */
   cross = false;
-  /** Time Challenge: the classic road against the clock (see config/timeTrial). */
+  /** Time Challenge: the classic road under endless waves (see config/timeTrial). */
   trial = false;
   /** Battle seconds since the first wave was called. */
   clock = 0;
-  /** Time Challenge: seconds until the next wave comes by itself. */
+  /** Time Challenge: seconds until the next wave, counted once the last one has left the portal. */
   nextIn = 0;
   trialResult: TrialResult | null = null;
-  /** Best Time Challenge time per realm, in seconds. */
+  /** Longest Time Challenge stand per realm, in seconds. */
   trials: Record<string, number>;
   /** Time Challenge: waves on the road, oldest first, with how many of their enemies are still to be beaten. */
   private open: { w: number; left: number }[] = [];
@@ -196,7 +196,7 @@ export class Game {
   constructor(canvas: HTMLCanvasElement) {
     this.settings = loadJSON<Settings>('aegis.settings', { master: 0.8, music: 0.55, sfx: 0.8, shadows: 'low', bloom: true, cinematic: true, dmgNumbers: true });
     this.progress = loadJSON<Record<string, number>>('aegis.progress', {});
-    this.trials = loadJSON<Record<string, number>>('aegis.trials', {});
+    this.trials = loadJSON<Record<string, number>>('aegis.stands', {});
     this.world = new World(canvas);
     this.cam = new CameraRig(this.world.camera, canvas);
     this.particles = new Particles(this.world.pointScale);
@@ -308,6 +308,7 @@ export class Game {
 
   /** Menu backdrop: a self-playing battle on the chosen map. */
   startAttract(index = 0) {
+    this.finishTrial(); // walking away still counts as far as it went
     this.buildLevel(index);
     this.trial = false;
     this.attract = true;
@@ -340,9 +341,10 @@ export class Game {
   }
 
   startLevel(index: number, cross = false, trial = false) {
+    this.finishTrial();
     this.buildLevel(index, cross && !trial);
     this.trial = trial;
-    this.clock = 0;
+    this.clock = this.nextIn = 0;
     this.trialResult = null;
     this.open.length = 0;
     this.attract = false;
@@ -376,7 +378,7 @@ export class Game {
         if (this.phase !== 'intro') return;
         this.phase = 'prep';
         this.hooks.phaseChanged();
-        this.hooks.banner(this.trial ? 'Time Challenge' : this.level.name, this.trial ? 'The clock starts with your first wave' : 'Build your defenses, then call the first wave', 'wave');
+        this.hooks.banner(this.trial ? 'Time Challenge' : this.level.name, this.trial ? 'Build first. Once you start, the waves never stop' : 'Build your defenses, then call the first wave', 'wave');
       },
     );
     this.hooks.phaseChanged();
@@ -390,6 +392,11 @@ export class Game {
   }
   get enemiesLeft() {
     return this.enemies.aliveCount + this.spawnQ.length;
+  }
+
+  /** Enemies of the latest wave still to leave the portal. */
+  get toSpawn() {
+    return this.spawnQ.length;
   }
 
   /** Which road each group of wave `w` (0-based) takes. Drawn once per wave, so the preview and the wave agree. */
@@ -413,23 +420,11 @@ export class Game {
 
   /** Waves in this match. */
   get totalWaves() {
-    return this.trial ? TRIAL_WAVES : TOTAL_WAVES;
+    return this.trial ? Infinity : TOTAL_WAVES;
   }
-  /** Waves on the road in a Time Challenge. */
-  get wavesOut() {
-    return this.open.length;
-  }
-  /** Time Challenge: the next wave may join the ones already on the road. */
-  get canRush() {
-    return this.trial && this.phase === 'wave' && this.wave < this.totalWaves && this.open.length < TRIAL_MAX_WAVES;
-  }
-  /** Time Challenge: the countdown to the next wave is on. It starts with the first wave, which is the player's to call. */
+  /** Time Challenge: the last wave is out and the countdown to the next is running. */
   get counting() {
-    return this.trial && this.wave > 0 && this.wave < this.totalWaves && (this.phase === 'wave' || this.phase === 'prep');
-  }
-  /** Gold for calling the next wave right now. */
-  get rushGold() {
-    return this.counting ? rushBonus(this.wave, this.nextIn, waveGap(this.level.id)) : 0;
+    return this.trial && this.phase === 'wave' && !this.spawnQ.length;
   }
 
   /** One of wave `w`'s own enemies is dead or through the gate; the last one pays the wave's bonus. */
@@ -446,42 +441,32 @@ export class Game {
     this.hooks.phaseChanged();
   }
 
+  /** The player's call: the next wave, or in a Time Challenge the first one only. */
   startWave() {
-    if (this.paused) return;
-    const rush = this.canRush;
-    if (this.phase !== 'prep' && !rush) {
-      if (this.trial && this.phase === 'wave' && this.wave < this.totalWaves) {
-        this.audio.play('error');
-        this.hooks.toast(`${TRIAL_MAX_WAVES} waves are already on the road. Clear one first.`, 'bad');
-      }
-      return;
-    }
-    const w = this.wave, def = waveFor(this.level, w), early = this.rushGold;
-    this.gold += early;
-    this.stats.earned += early;
+    if (!this.paused && this.phase === 'prep') this.sendWave();
+  }
+
+  private sendWave() {
+    const w = this.wave, def = waveFor(this.level, w);
     this.wave++;
     this.phase = 'wave';
-    if (!rush) {
-      this.waveT = 0;
-      this.spawnQ.length = 0;
-      this.open.length = 0;
-    }
-    const t0 = this.waveT, total = def.groups.reduce((n, x) => n + x.count, 0);
+    this.waveT = 0;
+    this.spawnQ.length = 0;
     if (this.trial) {
-      this.open.push({ w, left: total });
-      this.nextIn = waveGap(this.level.id);
+      this.open.push({ w, left: def.groups.reduce((n, x) => n + x.count, 0) });
+      this.nextIn = TRIAL_GAP;
     }
     const base = waveHpMul(w) * this.level.hpMul;
     const plan = this.routesFor(w);
     def.groups.forEach((grp, gi) => {
-      for (let k = 0; k < grp.count; k++) this.spawnQ.push({ t: t0 + (grp.delay ?? 0) + k * grp.gap + 1.2, type: grp.type, hp: base * (grp.hp ?? 1), r: plan[gi], w });
+      for (let k = 0; k < grp.count; k++) this.spawnQ.push({ t: (grp.delay ?? 0) + k * grp.gap + 1.2, type: grp.type, hp: base * (grp.hp ?? 1), r: plan[gi], w });
     });
     this.spawnQ.sort((a, b) => a.t - b.t);
     const boss = def.special === 'boss' || def.special === 'final';
     this.audio.play('horn');
     this.audio.setMusic(boss ? 'boss' : 'battle');
-    this.hooks.banner(`Wave ${this.wave}`, early ? `${def.name} · +${early} gold` : def.name, boss ? 'boss' : 'wave');
-    if (def.hint) this.hooks.toast(def.hint, 'info');
+    this.hooks.banner(`Wave ${this.wave}`, def.name, boss ? 'boss' : 'wave');
+    if (def.hint && w < TOTAL_WAVES) this.hooks.toast(def.hint, 'info');
     // the camera only leaves the player's hands for a boss: wave 10 and the final wave, never against the clock
     if (this.settings.cinematic && boss && !this.trial) {
       const s = this.map.spawn, back = { ...this.cam.goal };
@@ -494,17 +479,13 @@ export class Game {
   }
 
   private waveCleared() {
-    // a Time Challenge has paid each wave as it fell
-    const bonus = this.trial ? 0 : waveClearBonus(this.wave - 1);
+    const bonus = waveClearBonus(this.wave - 1);
     this.gold += bonus;
     this.stats.earned += bonus;
     if (this.wave >= this.totalWaves) {
       this.phase = 'won';
-      if (this.trial) this.finishTrial();
-      else {
-        this.progress[this.level.id] = Math.max(this.progress[this.level.id] ?? 0, this.stars);
-        saveJSON('aegis.progress', this.progress);
-      }
+      this.progress[this.level.id] = Math.max(this.progress[this.level.id] ?? 0, this.stars);
+      saveJSON('aegis.progress', this.progress);
       this.audio.setMusic('calm');
       this.audio.play('victory');
       this.setPlacing(null);
@@ -516,19 +497,20 @@ export class Game {
       for (const t of this.towers) { t.wear = 0; t.braced = false; }
       this.audio.setMusic('calm');
       this.audio.play('waveClear');
-      if (this.trial) this.hooks.banner('Road Clear', 'Call the next wave now for more gold', 'clear');
-      else this.hooks.banner('Wave Cleared', `+${bonus} gold`, 'clear');
+      this.hooks.banner('Wave Cleared', `+${bonus} gold`, 'clear');
     }
     this.hooks.phaseChanged();
   }
 
+  /** Records how long the citadel stood. Safe to call twice: a run is scored once. */
   private finishTrial() {
+    if (!this.trial || !this.clock || this.trialResult) return;
     const id = this.level.id, best = this.trials[id] ?? null, time = this.clock;
-    const record = best === null || time < best;
+    const record = best === null || time > best;
     this.trialResult = { time, medal: medalFor(id, time), best, record };
     if (!record) return;
     this.trials[id] = time;
-    saveJSON('aegis.trials', this.trials);
+    saveJSON('aegis.stands', this.trials);
   }
 
   get stars() {
@@ -560,6 +542,7 @@ export class Game {
     this.hooks.castleHit();
     if (this.lives <= 0) {
       this.phase = 'lost';
+      this.finishTrial();
       this.setPlacing(null);
       this.audio.setMusic('off');
       this.audio.play('defeat');
@@ -857,17 +840,15 @@ export class Game {
   // ------------------------------------------------------------------ loop
   private sim(dt: number) {
     this.time += dt;
-    if (this.trial && this.wave > 0 && (this.phase === 'wave' || this.phase === 'prep')) this.clock += dt;
-    if (this.counting) {
-      this.nextIn = Math.max(0, this.nextIn - dt);
-      // with the road full the wave waits at the portal until there is room
-      if (this.nextIn === 0 && (this.phase === 'prep' || this.canRush)) this.startWave();
-    }
     if (this.phase === 'wave') {
       this.stats.time += dt;
-      this.waveT += dt;
+      if (this.trial) this.clock += dt;
+      if (this.counting && (this.nextIn -= dt) <= 0) this.sendWave();
+      // a full road in a Time Challenge stops the portal, and the wave's own timing with it
+      const held = this.trial && this.enemies.aliveCount >= TRIAL_MAX_FOES;
+      if (!held) this.waveT += dt;
       const q = this.spawnQ;
-      while (q.length && q[0].t <= this.waveT) {
+      while (!held && q.length && q[0].t <= this.waveT) {
         const s = q[0];
         const e = this.enemies.spawn(s.type, s.hp, waveGoldMul(s.w), 0, s.r);
         if (!e) {
@@ -900,7 +881,7 @@ export class Game {
     this.fx.update(dt);
     this.particles.update(dt);
 
-    if (this.phase === 'wave' && !this.spawnQ.length && this.enemies.aliveCount === 0) this.waveCleared();
+    if (this.phase === 'wave' && !this.trial && !this.spawnQ.length && this.enemies.aliveCount === 0) this.waveCleared();
 
     // ambient emitters: portal wisps, torches, castle damage
     const P = this.particles, env = this.env;

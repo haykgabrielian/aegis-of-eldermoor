@@ -60,10 +60,13 @@ export const WAVES: WaveDef[] = [
   },
 ];
 
+/** Past the last wave (Time Challenge only) the second half comes round again; only the health keeps climbing. */
+export const waveSlot = (index: number) => (index < WAVES.length ? index : 10 + (index % 10));
+
 const finales = new Map<string, WaveDef>();
 /** The wave a realm actually plays: the shared list, with the realm's guardian leading the final wave. */
 export function waveFor(level: LevelDef, index: number): WaveDef {
-  const w = WAVES[index], f = level.finale;
+  const w = WAVES[waveSlot(index)], f = level.finale;
   if (!f || w.special !== 'final') return w;
   let d = finales.get(level.id);
   if (!d) {

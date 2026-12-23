@@ -1,52 +1,44 @@
 /**
- * Time Challenge: the realm's classic road and its first ten waves, up to the Dread Warlord, against the
- * clock. (All twenty would take over half an hour, too long to want to try again.) The next wave may be
- * called while others are still on the road, which pays gold, and comes by itself when its countdown ends. The clock counts battle time,
- * so pausing stops it and the 2x button does not change the result.
+ * Time Challenge: the realm's classic road under an attack that never stops. The player calls the first
+ * wave; every later one comes by itself a few seconds after the one before it has marched out, for as long
+ * as the citadel stands. The score is how long that is. The clock counts battle time, so pausing stops it
+ * and the 2x button does not change the result.
  */
 
-/** Waves in a run. */
-export const TRIAL_WAVES = 10;
-/** Most waves on the road at once. Also what keeps a rushed battle inside the drawing budget. */
-export const TRIAL_MAX_WAVES = 3;
+/** Seconds between the last enemy of one wave leaving the portal and the next wave. */
+export const TRIAL_GAP = 3;
+/** With this many enemies on the road the portal holds the rest back. Keeps an endless battle inside the drawing budget. */
+export const TRIAL_MAX_FOES = 60;
 
 export type Medal = 'gold' | 'silver' | 'bronze';
+export const MEDALS: Medal[] = ['bronze', 'silver', 'gold'];
 
 /**
- * Time to beat for [gold, silver], in seconds. Any finish earns bronze. Set from scripted runs on each
- * realm: gold needs three waves out nearly all the time, silver about two. One at a time is bronze.
+ * Seconds to hold out for [bronze, silver, gold]. Set from four scripted runs on
+ * each realm: silver is their average, bronze 60% of it, gold 25% past the best of them.
  */
-export const TRIAL_TIMES: Record<string, [number, number]> = {
-  greenvale: [480, 600],
-  frostmere: [540, 750],
-  emberfall: [510, 720],
-  canyon: [570, 780],
-  graveyard: [600, 840],
-  sky: [600, 840],
-  volcano: [570, 780],
-  cave: [660, 1020],
-  coast: [570, 750],
-  void: [480, 630],
+export const TRIAL_TIMES: Record<string, [number, number, number]> = {
+  greenvale: [195, 315, 450],
+  frostmere: [240, 405, 585],
+  emberfall: [255, 420, 570],
+  canyon: [180, 285, 390],
+  graveyard: [180, 300, 405],
+  sky: [180, 300, 450],
+  volcano: [240, 390, 555],
+  cave: [225, 390, 555],
+  coast: [195, 330, 435],
+  void: [240, 390, 510],
 };
 
-export function medalFor(id: string, seconds: number): Medal {
-  const [gold, silver] = TRIAL_TIMES[id];
-  return seconds <= gold ? 'gold' : seconds <= silver ? 'silver' : 'bronze';
+/** The best medal earned by holding out this long, if any. */
+export function medalFor(id: string, seconds: number): Medal | null {
+  return MEDALS[TRIAL_TIMES[id].filter((t) => seconds >= t).length - 1] ?? null;
 }
 
-/** The best medal still in reach at this point of a run, and its time limit (none for bronze). */
-export function medalInReach(id: string, seconds: number): { medal: Medal; limit: number | null } {
-  const medal = medalFor(id, seconds), [gold, silver] = TRIAL_TIMES[id];
-  return { medal, limit: medal === 'gold' ? gold : medal === 'silver' ? silver : null };
+/** The next medal to earn and the time it takes; null once gold is won. */
+export function nextMedal(id: string, seconds: number): { medal: Medal; at: number } | null {
+  const i = TRIAL_TIMES[id].findIndex((t) => seconds < t);
+  return i < 0 ? null : { medal: MEDALS[i], at: TRIAL_TIMES[id][i] };
 }
-
-/**
- * Seconds from one wave to the next when the player does not call it. A tenth of the silver time, so that
- * letting every wave come by itself finishes just outside silver: medals are for calling early.
- */
-export const waveGap = (id: string) => Math.round(TRIAL_TIMES[id][1] / 10);
-
-/** Gold for calling wave `w` (0-based) with `left` of the countdown's `gap` seconds still to run. */
-export const rushBonus = (w: number, left: number, gap: number) => Math.round((20 + 2 * w) * Math.min(1, Math.max(0, left / gap)));
 
 export const clockText = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
