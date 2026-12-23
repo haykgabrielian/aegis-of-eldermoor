@@ -16,3 +16,8 @@ description: Rules for shipping this game as a web page - load time, bundle size
 9. **Identity:** title, favicon (the crest) and theme colour are set in `index.html`.
 10. **Saved data** lives in localStorage under `aegis.*` keys and tolerates missing or old fields.
 11. **Not supported yet:** touch-only devices (no pinch zoom or tap-to-place flow). Say so rather than implying mobile works.
+
+## Hosting on Vercel (added 2026-12-23)
+- `vercel.json` sets the Vite preset, `npm ci`, `npm run build`, output `dist`, and a one-year immutable cache on `/assets/*` (those file names carry a content hash). Never cache `index.html` that way.
+- The game is static only: add no serverless or edge functions, so it costs no function or CPU allowance on the free plan.
+- The Hobby plan is for non-commercial use; ads or payments need a paid plan.
