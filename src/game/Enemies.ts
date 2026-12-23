@@ -27,6 +27,8 @@ export class Enemy {
   lateral = 0;
   /** Which road this enemy walks: an index into the map's routes. */
   route = 0;
+  /** Wave it was sent with (0-based); -1 for reinforcements summoned on the road. */
+  wave = -1;
   readonly pos = new THREE.Vector3();
   yaw = 0;
   phase = 0;
@@ -179,6 +181,7 @@ export class EnemySystem {
     e.gold = Math.round(def.gold * goldMul);
     e.dist = Math.max(0, dist);
     e.route = route;
+    e.wave = -1;
     e.lateral = (Math.random() * 2 - 1) * (def.boss ? 0.2 : type === 'troll' ? 0.6 : 1.25);
     e.speedJit = 0.94 + Math.random() * 0.12;
     e.phase = Math.random() * 6.28;

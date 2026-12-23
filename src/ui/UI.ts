@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Game } from '../game/Game';
 import { Tower } from '../game/Towers';
+import { Medal, TRIAL_MAX_WAVES, TRIAL_WAVES, TRIAL_TIMES, clockText, medalFor, medalInReach } from '../config/timeTrial';
 import { TOWERS, TOWER_ORDER, TowerId, PRIORITIES, DMG_COLORS, DamageType, TowerLevel } from '../config/towers';
 import { ENEMIES, EnemyId } from '../config/enemies';
 import { LEVELS, TOTAL_WAVES } from '../config/levels';
@@ -26,6 +27,10 @@ const CITADELS: Record<string, [string, string]> = {
   cave: ['The Deep Hold', 'Squat iron-capped towers banded in gold, each lit by a forge-fire gem.'],
   coast: ['The Harbour Fort', 'Whitewashed walls with a lighthouse lantern glowing under every red cap.'],
 };
+
+const MEDAL: Record<Medal, string> = { gold: 'Gold', silver: 'Silver', bronze: 'Bronze' };
+/** A medal is always named as well as coloured. */
+const medalTag = (m: Medal, label = MEDAL[m]) => `<span class="medal m-${m}">${I.medal}${label}</span>`;
 
 export class UI {
   private last: Record<string, unknown> = {};
@@ -108,8 +113,9 @@ export class UI {
 
 <section id="hud" class="hidden">
   <div id="topbar" class="panel">
-    <div class="stat" title="Wave">${I.flag}<span class="lbl">Wave</span><b id="s-wave">0</b><i>/ ${TOTAL_WAVES}</i></div>
+    <div class="stat" title="Wave">${I.flag}<span class="lbl">Wave</span><b id="s-wave">0</b><i id="s-total">/ ${TOTAL_WAVES}</i></div>
     <div class="stat gold" id="s-goldbox" title="Gold">${I.coin}<b id="s-gold">0</b></div>
+    <div class="stat clock hidden" id="s-clockbox" title="Battle time, and the medal still in reach. Pausing stops the clock; 2× speed does not change it.">${I.clock}<b id="s-clock">0:00</b><i id="s-medal"></i></div>
     <div class="stat hp" title="Citadel health">${I.heart}<div class="hpbar"><div id="s-hpfill"></div></div><b id="s-hp">20</b></div>
     <div class="stat" title="Enemies remaining">${I.skull}<b id="s-foes">0</b></div>
   </div>
@@ -252,7 +258,7 @@ export class UI {
       case 'back-menu': this.show('menu'); break;
       case 'about': this.renderAbout('enemies'); this.show('about'); break;
       case 'about-tab': this.renderAbout(el.dataset.tab as 'enemies' | 'towers' | 'realms'); break;
-      case 'level': try { localStorage.setItem('aegis.last', LEVELS[+el.dataset.i!].id); } catch { /* storage unavailable */ } this.launch(+el.dataset.i!, el.dataset.x === '1'); break;
+      case 'level': try { localStorage.setItem('aegis.last', LEVELS[+el.dataset.i!].id); } catch { /* storage unavailable */ } this.launch(+el.dataset.i!, el.dataset.x === '1', el.dataset.t === '1'); break;
       case 'map-pick': {
         // the map is redrawn on a pick, so put keyboard focus back on the same territory
         const hadFocus = this.keyClick;
@@ -266,7 +272,7 @@ export class UI {
       case 'help': this.openHelp(); break;
       case 'close': this.closeModal(); break;
       case 'resume': this.closeModal(); break;
-      case 'restart': this.closeModal(true); this.launch(g.levelIndex, g.cross); break;
+      case 'restart': this.closeModal(true); this.launch(g.levelIndex, g.cross, g.trial); break;
       case 'cross': this.closeModal(true); this.launch(g.levelIndex, true); break;
       case 'next': this.closeModal(true); this.launch((g.levelIndex + 1) % LEVELS.length); break;
       case 'quit': this.closeModal(true); this.toMenu(); break;
@@ -320,12 +326,12 @@ export class UI {
   }
 
   /** Fades to the match screen and starts a realm. */
-  launch(index: number, cross = false) {
+  launch(index: number, cross = false, trial = false) {
     this.game.audio.unlock();
     this.fade(() => {
       this.clearFloaters();
       this.show('game');
-      this.game.startLevel(index, cross);
+      this.game.startLevel(index, cross, trial);
     });
   }
   /** Leave the match. The screen is chosen inside the fade, or the fade's own switch would undo it. */
@@ -541,12 +547,16 @@ export class UI {
     const starRow = (n: number) => `<div class="stars">${[1, 2, 3].map((k) => `<span class="${k <= n ? 'on' : ''}">${I.star}</span>`).join('')}</div>`;
     const crossBtn = l.cross
       ? `<div class="li-road cross"><small>Crossroads · ${1 + l.cross.forks.length} roads</small>${starRow(g.progress[l.id + '+x'] ?? 0)}
-          <button class="mbtn" data-act="level" data-i="${sel}" data-x="1" title="${l.cross.desc}" ${own ? '' : 'disabled'}>${I.flag}<span>${own ? 'Play Crossroads' : 'Win Classic first'}</span></button></div>`
+          <button class="mbtn" data-act="level" data-i="${sel}" data-x="1" title="${l.cross.desc}" ${own ? '' : 'disabled'}>${I.flag}<span>${own ? 'Crossroads' : 'Win Classic first'}</span></button></div>`
       : '';
+    const best = g.trials[l.id], [gold, silver] = TRIAL_TIMES[l.id];
+    const trialBtn = `<div class="li-road trial"><small>Time Challenge</small>
+          <div class="li-best">${best ? `${medalTag(medalFor(l.id, best))}<b>${clockText(best)}</b>` : `<span class="medal m-gold">${I.medal}${clockText(gold)}</span><span class="medal m-silver">${I.medal}${clockText(silver)}</span>`}</div>
+          <button class="mbtn" data-act="level" data-i="${sel}" data-t="1" title="The first ${TRIAL_WAVES} waves on the classic road, against the clock. Call waves early for gold. Gold under ${clockText(gold)}, silver under ${clockText(silver)}." ${own ? '' : 'disabled'}>${I.clock}<span>${own ? (best ? 'Beat Your Time' : 'Race the Clock') : 'Win Classic first'}</span></button></div>`;
     $('#lv-info').innerHTML = `<div class="li-text"><small>${l.subtitle} · <span class="d-${l.difficulty.toLowerCase()}">${l.difficulty}</span>${own ? ' · Reclaimed' : ''}</small>
-      <h4>${l.name}</h4><p>${l.desc}${l.cross ? ` <span class="li-cross"><b>Crossroads:</b> a new, longer road that forks twice.</span>` : ''}</p></div>
+      <h4>${l.name}</h4><p>${l.desc}</p></div>
       <div class="li-side"><div class="li-road">${l.cross ? '<small>Classic road</small>' : ''}${starRow(st)}
-      <button class="mbtn primary" data-act="level" data-i="${sel}" data-x="0">${I.sword}<span>${own ? 'Defend Again' : 'Reclaim'}</span></button></div>${crossBtn}</div>`;
+      <button class="mbtn primary" data-act="level" data-i="${sel}" data-x="0">${I.sword}<span>${own ? 'Defend Again' : 'Reclaim'}</span></button></div>${crossBtn}${trialBtn}</div>`;
   }
 
   // ----------------------------------------------------------------- about
@@ -643,10 +653,12 @@ export class UI {
   private renderWavePanel() {
     const g = this.game;
     const prep = g.phase === 'prep' || g.phase === 'intro';
-    const def = prep ? g.nextWave : g.currentWave;
+    // against the clock the panel looks ahead to the wave the player could call now
+    const rush = g.trial && g.phase === 'wave' && !!g.nextWave;
+    const def = prep || rush ? g.nextWave : g.currentWave;
     const btn = $<HTMLButtonElement>('#b-wave');
     if (!def) return;
-    const n = prep ? g.wave + 1 : g.wave;
+    const n = prep || rush ? g.wave + 1 : g.wave;
     $('#wp-kicker').textContent = prep ? (def.special ? 'Next · Special Wave' : 'Next Wave') : 'In Progress';
     $('#wp-kicker').classList.toggle('special', !!def.special);
     $('#wp-name').textContent = `${n}. ${def.name}`;
@@ -661,12 +673,16 @@ export class UI {
     if (!roadsEl) { roadsEl = document.createElement('div'); roadsEl.id = 'wp-roads'; $('#wp-list').after(roadsEl); }
     roadsEl.classList.toggle('hidden', !share);
     if (share) roadsEl.innerHTML = '<small>Roads this wave</small>' + share.map((s, i) => `<div class="road r${i} ${s.count ? '' : 'none'}"><i></i><span>${s.name}</span><b>${s.count || 'clear'}</b></div>`).join('');
-    btn.disabled = g.phase !== 'prep';
-    btn.classList.toggle('hidden', !prep);
-    $('#wp-progress').classList.toggle('hidden', prep);
-    $('#b-wave-lbl').textContent = g.wave === 0 ? 'Begin the Siege' : def.special === 'final' ? 'The Final Wave' : 'Call the Wave';
+    btn.disabled = g.phase !== 'prep' && !g.canRush;
+    btn.classList.toggle('hidden', !prep && !rush);
+    $('#wp-progress').classList.toggle('hidden', prep || rush);
+    $('#s-clockbox').classList.toggle('hidden', !g.trial);
+    this.last.rush = this.last.next = undefined;
+    if (!g.counting) $('#b-wave-lbl').textContent = g.wave === 0 ? g.trial ? 'Start the Clock' : 'Begin the Siege' : def.special === 'final' ? 'The Final Wave' : 'Call the Wave';
+    $('#s-total').textContent = `/ ${g.totalWaves}`;
     document.querySelectorAll('#pips i').forEach((el, i) => {
-      el.classList.toggle('done', i < (prep ? g.wave : g.wave - 1));
+      el.classList.toggle('hidden', i >= g.totalWaves);
+      el.classList.toggle('done', i < (prep ? g.wave : g.trial ? g.wave - g.wavesOut : g.wave - 1));
       el.classList.toggle('cur', i === n - 1);
     });
     this.waveTotal = def.groups.reduce((a, b) => a + b.count, 0);
@@ -695,6 +711,21 @@ export class UI {
       el.textContent = String(g.enemiesLeft);
       if (g.phase === 'wave') $('#wp-bar').style.transform = `scaleX(${Math.max(0, 1 - g.enemiesLeft / Math.max(1, this.waveTotal))})`;
     });
+    if (g.trial) {
+      this.set('#s-clock', 'clock', Math.floor(g.clock), (el) => {
+        el.textContent = clockText(g.clock);
+        const m = medalInReach(g.level.id, g.clock);
+        this.set('#s-medal', 'medal', m.medal + m.limit, (x) => (x.innerHTML = medalTag(m.medal, m.limit ? `${MEDAL[m.medal]} ${clockText(m.limit)}` : undefined)));
+      });
+      if (g.counting) {
+        const open = g.phase === 'prep' || g.canRush, s = Math.ceil(g.nextIn);
+        this.set('#b-wave-lbl', 'rush', open ? g.rushGold : -1, (el) => (el.textContent = open ? `Rush · +${g.rushGold} Gold` : `Road Full · ${g.wavesOut} of ${TRIAL_MAX_WAVES}`));
+        this.set('#wp-kicker', 'next', s, (el) => {
+          el.textContent = s ? `Next wave in ${clockText(s)}` : 'Next wave when there is room';
+          el.classList.toggle('special', s <= 10);
+        });
+      }
+    }
     this.set('#placing-hint', 'placing', g.placing, (el) => {
       el.classList.toggle('hidden', !g.placing);
       document.querySelectorAll('.tw').forEach((b) => b.classList.toggle('sel', (b as HTMLElement).dataset.tower === g.placing));
@@ -930,7 +961,7 @@ export class UI {
   private openPause() {
     const g = this.game;
     if (g.phase === 'won' || g.phase === 'lost' || g.phase === 'intro') return;
-    this.openModal('pause', `<h3>Paused</h3><p class="sub">${g.level.name} · Wave ${Math.max(1, g.wave)} of ${TOTAL_WAVES}</p>
+    this.openModal('pause', `<h3>Paused</h3><p class="sub">${g.level.name}${g.trial ? ' · Time Challenge' : ''} · Wave ${Math.max(1, g.wave)} of ${g.totalWaves}</p>
       <div class="mcol"><button class="mbtn primary" data-act="resume">${I.play}<span>Resume</span></button>
       <button class="mbtn" data-act="restart">${I.restart}<span>Restart Realm</span></button>
       <button class="mbtn" data-act="settings">${I.gear}<span>Settings</span></button>
@@ -974,8 +1005,27 @@ export class UI {
     this.openModal('help', `<h3>Controls</h3><div class="keys">
       ${row('Left drag', 'Pan the camera')}${row('Right drag', 'Rotate the camera')}${row('Wheel', 'Zoom in and out')}${row('W A S D', 'Pan')}${row('Q / E', 'Rotate')}
       ${row(`1 – ${TOWER_ORDER.length}`, 'Choose a tower to build')}${row('Shift + click', 'Build several in a row')}${row('U', 'Upgrade selected tower')}${row('X', 'Sell selected tower')}
-      ${row('T', 'Cycle targeting priority')}${row('C', 'Centre on selection')}${row('H', 'Reset the camera')}${row('Space', 'Call the next wave')}${row('F', 'Toggle 2× speed')}${row('P', 'Pause')}${row('Esc', 'Cancel / menu')}
+      ${row('Space, in a Time Challenge', 'Call the next wave early for extra gold')}${row('T', 'Cycle targeting priority')}${row('C', 'Centre on selection')}${row('H', 'Reset the camera')}${row('Space', 'Call the next wave')}${row('F', 'Toggle 2× speed')}${row('P', 'Pause')}${row('Esc', 'Cancel / menu')}
       </div><button class="mbtn small" data-act="close"><span>Done</span></button>`);
+  }
+
+  private openTrialEnd(won: boolean) {
+    const g = this.game, st = g.stats, r = g.trialResult, [gold, silver] = TRIAL_TIMES[g.level.id];
+    const stat = (l: string, v: string) => `<div><b>${v}</b><span>${l}</span></div>`;
+    const row = (m: Medal, t: string) => `<div class="tt-row ${r?.medal === m ? 'on' : ''}">${medalTag(m)}<b>${t}</b></div>`;
+    // what to aim for next: the medal above, or the record
+    const next = !r ? '' : r.medal === 'gold' ? (r.record ? 'A new record. Can you go faster still?' : `Your record stands at ${clockText(r.best!)}.`)
+      : `${Math.ceil(r.time - (r.medal === 'silver' ? gold : silver))} seconds faster would earn ${r.medal === 'silver' ? 'gold' : 'silver'}.`;
+    this.openModal('end', `<div class="end ${won ? 'won' : 'lost'}">
+      <div class="crest">${won ? I.clock : I.skull}</div>
+      <h3>${won ? 'Challenge Complete' : 'The Citadel Has Fallen'}</h3>
+      <p class="sub">${won ? `${g.level.name}, all ${TRIAL_WAVES} waves` : `Overrun on wave ${g.wave} of ${g.totalWaves} after ${clockText(g.clock)}. No time is recorded.`}</p>
+      ${r ? `<div class="tt-time">${clockText(r.time)}${r.record ? '<em>New best</em>' : ''}</div>
+      <div class="tt-rows">${row('gold', `under ${clockText(gold)}`)}${row('silver', `under ${clockText(silver)}`)}${row('bronze', 'any finish')}</div><p class="sub">${next}</p>` : ''}
+      <div class="endstats">${stat('Enemies slain', String(st.kills))}${stat('Gold earned', st.earned.toLocaleString())}${stat('Towers built', String(st.built))}${stat('Citadel health', `${g.lives}/${g.maxLives}`)}${stat('Best time', g.trials[g.level.id] ? clockText(g.trials[g.level.id]) : 'None')}</div>
+      <div class="mrow"><button class="mbtn primary" data-act="restart">${I.restart}<span>${won ? 'Race Again' : 'Try Again'}</span></button>
+      <button class="mbtn" data-act="to-map">${I.flag}<span>World Map</span></button>
+      <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div></div>`, false);
   }
 
   private openCredits() {
@@ -995,7 +1045,7 @@ export class UI {
     if (this.modal === 'end') return;
     this.modal = null;
     const won = g.phase === 'won', st = g.stats;
-    const mins = Math.floor(st.time / 60), secs = Math.floor(st.time % 60);
+    if (g.trial) return this.openTrialEnd(won);
     const stars = won ? g.stars : 0;
     const stat = (l: string, v: string) => `<div><b>${v}</b><span>${l}</span></div>`;
     // after a win on the classic road, the realm's crossroads is the first thing on offer
@@ -1003,9 +1053,9 @@ export class UI {
     this.openModal('end', `<div class="end ${won ? 'won' : 'lost'}">
       <div class="crest">${won ? I.crest : I.skull}</div>
       <h3>${won ? 'Victory' : 'The Citadel Has Fallen'}</h3>
-      <p class="sub">${won ? `${g.level.name} is reclaimed. ${LEVELS.filter((l) => g.progress[l.id]).length} of ${LEVELS.length} territories are yours.` : `Overrun on wave ${g.wave} of ${TOTAL_WAVES}. The horde marches on.`}</p>
+      <p class="sub">${won ? `${g.level.name} is reclaimed. ${LEVELS.filter((l) => g.progress[l.id]).length} of ${LEVELS.length} territories are yours.` : `Overrun on wave ${g.wave} of ${g.totalWaves}. The horde marches on.`}</p>
       ${won ? `<div class="stars big">${[1, 2, 3].map((n) => `<span class="${n <= stars ? 'on' : ''}" style="animation-delay:${n * 0.25}s">${I.star}</span>`).join('')}</div>` : ''}
-      <div class="endstats">${stat('Enemies slain', String(st.kills))}${stat('Gold earned', st.earned.toLocaleString())}${stat('Towers built', String(st.built))}${stat('Citadel health', `${g.lives}/${g.maxLives}`)}${stat('Battle time', `${mins}:${String(secs).padStart(2, '0')}`)}</div>
+      <div class="endstats">${stat('Enemies slain', String(st.kills))}${stat('Gold earned', st.earned.toLocaleString())}${stat('Towers built', String(st.built))}${stat('Citadel health', `${g.lives}/${g.maxLives}`)}${stat('Battle time', clockText(st.time))}</div>
       ${offerX ? `<p class="sub endx">Ready for more? <b>Crossroads</b> is this realm on a longer road with ${1 + LEVELS[g.levelIndex].cross!.forks.length} ways to the citadel. Or march on to the next realm.</p>` : ''}
       ${offerX ? `<div class="mrow xrow"><button class="mbtn primary" data-act="cross">${I.flag}<span>Play Crossroads</span></button></div>` : ''}
       <div class="mrow">      ${won && g.levelIndex < LEVELS.length - 1 ? `<button class="mbtn ${offerX ? '' : 'primary'}" data-act="next">${I.sword}<span>Next Realm</span></button>` : ''}

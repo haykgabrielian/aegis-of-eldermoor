@@ -1,6 +1,7 @@
 import type { Game } from './game/Game';
 import type { UI } from './ui/UI';
 import { TOWER_ORDER } from './config/towers';
+import { TRIAL_MAX_WAVES, TRIAL_WAVES } from './config/timeTrial';
 
 /**
  * Repeatable performance run, started with `?bench` (or `?bench=3` for the fourth realm):
@@ -15,7 +16,12 @@ export function runBench(game: Game, ui: UI, realm: number) {
 
   game.settings.cinematic = false;
   // add &x to the address to benchmark the realm's crossroads
-  ui.launch(realm, new URLSearchParams(location.search).has('x'));
+  const params = new URLSearchParams(location.search);
+  // and &t for a Time Challenge: the last waves before its boss, as many at once as the rules allow.
+  // It stops short of the final wave so that a run is never won and never saved as a best time.
+  const trial = params.has('t'), end = trial ? TRIAL_WAVES - 1 : 18, first = trial ? end - TRIAL_MAX_WAVES : 17;
+  const call = () => { game.wave = first; for (let k = first; k < end; k++) game.startWave(); };
+  ui.launch(realm, params.has('x'), trial);
   const r = game.world.renderer;
   let stage = 0, t0 = 0, last = 0, calls = 0, tris = 0, peak = 0;
   const ms: number[] = [];
@@ -27,8 +33,7 @@ export function runBench(game: Game, ui: UI, realm: number) {
       game.gold = 1e7;
       game.map.pads.forEach((p, i) => game.build(TOWER_ORDER[i % TOWER_ORDER.length], p));
       for (const t of game.towers) { t.upgrade(); t.upgrade(); }
-      game.wave = 17;
-      game.startWave();
+      call();
       game.lives = game.maxLives = 1e6; // the run measures drawing, not the defence
       stage = 1;
       t0 = now;
@@ -42,7 +47,7 @@ export function runBench(game: Game, ui: UI, realm: number) {
       tris = Math.max(tris, r.info.render.triangles);
       peak = Math.max(peak, game.enemies.aliveCount);
       r.info.reset();
-      if (game.phase === 'prep') { game.wave = 17; game.startWave(); }
+      if (game.phase === 'prep') call();
       if (now - t0 > 20000) return finish();
       if (ms.length % 30 === 0) out.textContent = `Benchmark: measuring ${Math.max(0, 20 - (now - t0) / 1000).toFixed(0)} s`;
     }
