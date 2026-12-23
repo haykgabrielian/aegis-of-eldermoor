@@ -22,6 +22,7 @@ class Layer {
   readonly bufCol: THREE.BufferAttribute;
   readonly bufSize: THREE.BufferAttribute;
   readonly points: THREE.Points;
+  private uploads: { buf: THREE.BufferAttribute; range: { start: number; count: number } }[];
 
   constructor(readonly cap: number, additive: boolean, scale: { value: number }) {
     this.pos = new Float32Array(cap * 3);
@@ -38,6 +39,7 @@ class Layer {
     this.bufPos = new THREE.BufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.bufCol = new THREE.BufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.bufSize = new THREE.BufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage);
+    this.uploads = [this.bufPos, this.bufCol, this.bufSize].map((buf) => ({ buf, range: { start: 0, count: 0 } }));
     geo.setAttribute('position', this.bufPos);
     geo.setAttribute('aColor', this.bufCol);
     geo.setAttribute('aSize', this.bufSize);
@@ -88,7 +90,14 @@ class Layer {
     }
     this.n = n;
     this.points.geometry.setDrawRange(0, n);
-    this.bufPos.needsUpdate = this.bufCol.needsUpdate = this.bufSize.needsUpdate = true;
+    if (!n) return;
+    // send only the live particles to the GPU, reusing one range object per buffer
+    for (const u of this.uploads) {
+      u.range.count = n * u.buf.itemSize;
+      u.buf.updateRanges.length = 0;
+      u.buf.updateRanges.push(u.range);
+      u.buf.needsUpdate = true;
+    }
   }
 }
 

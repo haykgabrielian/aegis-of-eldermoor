@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { smoothstep } from '../core/util';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 const _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
@@ -89,8 +90,16 @@ export class Model {
     return this.add(g, color, t);
   }
 
-  build(): THREE.BufferGeometry {
+  /** `ao` darkens the model towards the ground (y = 0) over `aoH` units, so it sits on the terrain. */
+  build(ao = 0, aoH = 1): THREE.BufferGeometry {
     const g = mergeGeometries(this.parts)!;
+    if (ao > 0) {
+      const pos = g.attributes.position, col = g.attributes.color as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const f = 1 - ao * (1 - smoothstep(0, aoH, pos.getY(i)));
+        col.setXYZ(i, col.getX(i) * f, col.getY(i) * f, col.getZ(i) * f);
+      }
+    }
     for (const p of this.parts) p.dispose();
     this.parts = [];
     g.computeBoundingSphere();
@@ -101,6 +110,32 @@ export class Model {
 /** Shared vertex-colour material used by almost every solid model. */
 export const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.0 });
 MAT.userData.shared = true;
+
+/** Seconds of wind, and its strength (0 holds plants still for reduced motion). */
+export const WIND = { time: { value: 0 }, amp: { value: 1 } };
+/** Bends instanced plants in the vertex shader: nothing at the root, most at the top, in gusts that cross the map. */
+const sway = (sh: THREE.WebGLProgramParametersWithUniforms) => {
+  sh.uniforms.uWind = WIND.time;
+  sh.uniforms.uWindAmp = WIND.amp;
+  sh.vertexShader = 'uniform float uWind, uWindAmp;\n' + sh.vertexShader.replace(
+    '#include <begin_vertex>',
+    `#include <begin_vertex>
+    #ifdef USE_INSTANCING
+      vec2 wr = instanceMatrix[3].xz;
+      float wk = uWindAmp * 0.07 * position.y * smoothstep(0.0, 0.5, position.y) / (1.0 + 0.12 * position.y);
+      wk *= 0.35 + 0.65 * sin(uWind * 1.3 + wr.x * 0.08 + wr.y * 0.06) + 0.25 * sin(uWind * 3.3 + wr.x * 0.9 + position.x);
+      transformed += (vec3(0.85, 0.0, 0.5) * wk) * mat3(instanceMatrix);
+    #endif`,
+  );
+};
+/** MAT for plants that move in the wind, and the depth material that makes their shadows move with them. */
+export const SWAY = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0 });
+export const SWAY_DEPTH = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+for (const m of [SWAY, SWAY_DEPTH]) {
+  m.userData.shared = true;
+  m.onBeforeCompile = sway;
+  m.customProgramCacheKey = () => 'sway';
+}
 
 export function glowMat(color: number, emissive: number, intensity: number, opacity = 1): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
@@ -118,6 +153,8 @@ export function disposeTree(root: THREE.Object3D) {
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose();
+    // an instanced mesh owns its matrix and colour buffers; only its own dispose() frees them
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
     const mat = m.material as THREE.Material | THREE.Material[] | undefined;
     if (mat) for (const x of Array.isArray(mat) ? mat : [mat]) if (!x.userData.shared) x.dispose();
   });

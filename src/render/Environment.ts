@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { LevelMap, ROAD_HALF, WATER_Y } from '../game/LevelMap';
 import type { Palette } from '../config/levels';
-import { Model, MAT, disposeTree, glowMat } from './geo';
+import { Model, MAT, SWAY, SWAY_DEPTH, WIND, disposeTree, glowMat } from './geo';
+import { SHADOW_HALF, sunAxes } from './World';
 import { rng, smoothstep, lerp, clamp } from '../core/util';
 
 let STONE = 0xd9b98a, STONE_D = 0xb8946a, STONE_L = 0xead2a6;
@@ -9,6 +10,9 @@ const WOOD = 0x8a5a2e, WOOD_D = 0x5e3b1c, IRON = 0x3b3f46, GOLD = 0xe8b84a;
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const _c2 = new THREE.Color(), _c3 = new THREE.Color();
+
+/** Width of the terrain mesh, and its vertices along each side. */
+const GROUND = 310, GROUND_N = 237;
 
 /** Everything static in a level: terrain, road, water, props, castle, portal, sky dressing. */
 export class Environment {
@@ -26,6 +30,11 @@ export class Environment {
   private portalDisc!: THREE.Mesh;
   private lights: THREE.PointLight[] = [];
   private rand: () => number;
+  /** Ground height around the water line, for the foam along the shore. */
+  private shoreTex: THREE.DataTexture | null = null;
+  /** Contact shading: how much light each terrain vertex keeps (1 = all). */
+  private groundAO!: Float32Array;
+  private groundCol!: THREE.BufferAttribute;
 
   constructor(readonly map: LevelMap, readonly pal: Palette) {
     this.rand = rng(map.def.seed * 7 + 3);
@@ -48,7 +57,7 @@ export class Environment {
   // ---------------------------------------------------------------- terrain
   private buildTerrain() {
     const map = this.map, pal = this.pal;
-    const SIZE = 310, SEG = 236, N = SEG + 1;
+    const SIZE = GROUND, SEG = GROUND_N - 1, N = GROUND_N;
     const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -60,6 +69,7 @@ export class Environment {
       dps[i] = map.tDP;
       pos.setY(i, h);
     }
+    map.setGrid(hs, N, SIZE);
     const cell = SIZE / SEG;
     const col = new Float32Array(pos.count * 3);
     const gA = new THREE.Color(pal.grassA), gB = new THREE.Color(pal.grassB), dirt = new THREE.Color(pal.dirt), rock = new THREE.Color(pal.rock);
@@ -107,12 +117,44 @@ export class Environment {
         col[i * 3 + 2] = lerp(col[i * 3 + 2], dirt.b, k * 0.8);
       }
     }
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.groundCol = new THREE.BufferAttribute(col, 3);
+    this.groundAO = new Float32Array(N * N).fill(1);
+    for (const p of map.pads) this.shadeGround(p.x, p.z, 1.9, 3.9, 0.34);
+    this.shadeGround(map.castle.x, map.castle.z, 9.5, 16, 0.3);
+    const shore = new Uint8Array(N * N);
+    for (let i = 0; i < shore.length; i++) shore[i] = clamp((hs[i] - WATER_Y + 4) / 6, 0, 1) * 255;
+    this.shoreTex = new THREE.DataTexture(shore, N, N, THREE.RedFormat);
+    this.shoreTex.unpackAlignment = 1;
+    this.shoreTex.minFilter = this.shoreTex.magFilter = THREE.LinearFilter;
+    this.shoreTex.needsUpdate = true;
+    geo.setAttribute('color', this.groundCol);
     geo.computeVertexNormals();
     // the ground is smooth-shaded: flat facets read as a checkerboard on pale ground such as snow
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
     mesh.receiveShadow = true;
     this.group.add(mesh);
+  }
+
+  /** Darkens the ground around something standing on it: by `k` out to `r0`, fading to nothing at `r1`. */
+  private shadeGround(x: number, z: number, r0: number, r1: number, k: number) {
+    const N = GROUND_N, cell = GROUND / (N - 1), ao = this.groundAO, half = GROUND / 2;
+    const i0 = Math.max(0, Math.ceil((x - r1 + half) / cell)), i1 = Math.min(N - 1, Math.floor((x + r1 + half) / cell));
+    const j0 = Math.max(0, Math.ceil((z - r1 + half) / cell)), j1 = Math.min(N - 1, Math.floor((z + r1 + half) / cell));
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const f = 1 - k * (1 - smoothstep(r0, r1, Math.hypot(i * cell - half - x, j * cell - half - z)));
+        if (f < ao[j * N + i]) ao[j * N + i] = f;
+      }
+  }
+  /** Bakes the contact shading into the terrain colours once everything is placed. */
+  private bakeGround() {
+    const c = this.groundCol.array as Float32Array, ao = this.groundAO;
+    for (let i = 0; i < ao.length; i++) {
+      c[i * 3] *= ao[i];
+      c[i * 3 + 1] *= ao[i];
+      c[i * 3 + 2] *= ao[i];
+    }
+    this.groundAO = new Float32Array(0);
   }
 
   private buildRoad() {
@@ -205,7 +247,9 @@ export class Environment {
       mat.emissive.setHex(astral ? 0x7a4aff : 0xc8d4f0);
       mat.emissiveIntensity = astral ? 1.0 : 0.22;
     }
-    const time = this.waterTime;
+    const time = this.waterTime, shore = this.shoreTex, foam = this.map.def.biome === 'coast' ? 0.85 : 0.6;
+    // the shader text below depends on these, which the function's own source does not show
+    mat.customProgramCacheKey = () => `water-${lava}-${clouds}-${astral}-${foam}`;
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = time;
       sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
@@ -213,7 +257,22 @@ export class Environment {
         `#include <begin_vertex>
          transformed.z += sin(position.x*0.45+uTime*1.4)*0.11 + cos(position.y*0.38+uTime*1.1)*0.11 + sin((position.x+position.y)*0.9+uTime*2.0)*0.04;`,
       );
-      if (!lava && !clouds) return;
+      if (!lava && !clouds) {
+        // foam along the shore: a soft edge with ripples rolling in, from the terrain height under each pixel
+        sh.uniforms.uShore = { value: shore };
+        sh.vertexShader = 'varying vec2 vShore;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vShore = (modelMatrix * vec4(position, 1.0)).xz;');
+        sh.fragmentShader = 'uniform float uTime;\nuniform sampler2D uShore;\nvarying vec2 vShore;\n' + sh.fragmentShader.replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           float gh = texture2D(uShore, (vShore / ${GROUND.toFixed(1)} + 0.5) * ${((GROUND_N - 1) / GROUND_N).toFixed(6)} + ${(0.5 / GROUND_N).toFixed(6)}).r * 6.0 - 4.0;
+           float near = smoothstep(-1.5, -0.1, gh) * step(max(abs(vShore.x), abs(vShore.y)), ${(GROUND / 2 - 1).toFixed(1)});
+           float roll = sin(gh * 6.5 - uTime * 1.3 + sin(vShore.x * 0.31 + vShore.y * 0.23) * 1.5 + sin(vShore.x * 1.1 - vShore.y * 0.9) * 0.5);
+           float foam = near * near * (0.3 + 0.7 * smoothstep(0.1, 0.9, roll)) * ${foam.toFixed(2)};
+           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.96, 1.0), foam);
+           diffuseColor.a = max(diffuseColor.a, foam);`,
+        );
+        return;
+      }
       // Surface pattern computed in the shader (no texture): dark crust with glowing cracks on lava,
       // soft billows on the cloud sea. One plane, a few sines per pixel.
       sh.vertexShader = 'varying vec2 vSurf;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSurf = position.xy;');
@@ -520,9 +579,19 @@ export class Environment {
       if (h < -50 || h > 30) continue;
       (r() < ({ desert: 0.6, jungle: 0.8, mountain: 0.2, canyon: 0.35, graveyard: 0.25, sky: 0.7, volcano: 0.15, void: 0.3, cave: 0.3, coast: 0.7 }[biome]) ? bushes : rocks).push({ x, y: h - 0.05, z, s: 0.5 + r() * r() * 1.4, rot: r() * 6.28, tint: 0.8 + r() * 0.4 });
     }
-    const place = (geo: THREE.BufferGeometry, items: Item[], shadow: boolean) => {
+    // plants outside the area the shadow map ever covers are drawn apart, without the shadow pass
+    const sunR = new THREE.Vector3(), sunU = new THREE.Vector3();
+    sunAxes(_p.set(pal.sunDir[0], pal.sunDir[1], pal.sunDir[2]).normalize(), sunR, sunU);
+    const reach = SHADOW_HALF + 8;
+    const lit = (it: Item) => Math.abs(_p.set(it.x, it.y, it.z).dot(sunR)) < reach && Math.abs(_p.dot(sunU)) < reach;
+    const place = (geo: THREE.BufferGeometry, all: Item[], sways: boolean) => {
+      put(geo, all.filter(lit), true, sways);
+      put(geo, all.filter((it) => !lit(it)), false, sways);
+    };
+    const put = (geo: THREE.BufferGeometry, items: Item[], shadow: boolean, sways: boolean) => {
       if (!items.length) return;
-      const inst = new THREE.InstancedMesh(geo, MAT, items.length);
+      const inst = new THREE.InstancedMesh(geo, sways ? SWAY : MAT, items.length);
+      if (sways) inst.customDepthMaterial = SWAY_DEPTH;
       items.forEach((it, i) => {
         _e.set(0, it.rot, 0);
         _m.compose(_p.set(it.x, it.y, it.z), _q.setFromEuler(_e), _s.set(it.s, it.s * (0.9 + (it.tint - 0.8) * 0.5), it.s));
@@ -535,10 +604,17 @@ export class Environment {
     };
     // a model can only be built once; realms that use one model for both lists merge them
     if (leaf === pine) pines.push(...leaves.splice(0));
-    place(pine.build(), pines, true);
-    if (leaf !== pine) place(leaf.build(), leaves, true);
-    place(bush.build(), bushes, true);
-    place(rock.build(), rocks, true);
+    // rigid things do not bend in the wind
+    const bends = (m: Model) => m !== cactus && m !== dead && m !== crystal && m !== shroom;
+    place(pine.build(0.35, 1.2), pines, bends(pine));
+    if (leaf !== pine) place(leaf.build(0.35, 1.2), leaves, bends(leaf));
+    place(bush.build(0.4, 0.5), bushes, true);
+    place(rock.build(0.4, 0.5), rocks, false);
+    for (const t of pines) this.shadeGround(t.x, t.z, 0.3, 2.6 * t.s, 0.36);
+    for (const t of leaves) this.shadeGround(t.x, t.z, 0.3, 2.2 * t.s, 0.32);
+    for (const t of bushes) this.shadeGround(t.x, t.z, 0.2, 1.6 * t.s, 0.28);
+    for (const t of rocks) this.shadeGround(t.x, t.z, 0.4, 2.0 * t.s, 0.34);
+    this.bakeGround();
 
     // grass tufts and flowers
     const tuft = new Model();
@@ -547,7 +623,7 @@ export class Environment {
       tuft.poly([[cx - 0.07, 0, cz], [cx + 0.07, 0, cz + 0.03], [cx + Math.cos(a) * 0.22, 0.5 + k * 0.08, cz + Math.sin(a) * 0.22]], 0xffffff, { shade: 0.5 });
     }
     const TUFTS = 3600;
-    const tInst = new THREE.InstancedMesh(tuft.build(), MAT, TUFTS);
+    const tInst = new THREE.InstancedMesh(tuft.build(), SWAY, TUFTS);
     const gA = _c2.setHex(pal.grassA).clone(), gB = _c3.setHex(pal.bush).clone();
     let tn = 0;
     for (let i = 0; i < TUFTS * 2 && tn < TUFTS; i++) {
@@ -568,7 +644,7 @@ export class Environment {
 
     const flower = new Model().ball(0.11, 0xffffff, { p: [0, 0.3, 0], shade: 0 }, 0).ball(0.09, 0xffffff, { p: [0.18, 0.22, 0.08], shade: 0 }, 0).ball(0.08, 0xffffff, { p: [-0.1, 0.26, -0.16], shade: 0 }, 0);
     const FL = 520;
-    const fInst = new THREE.InstancedMesh(flower.build(), MAT, FL);
+    const fInst = new THREE.InstancedMesh(flower.build(), SWAY, FL);
     let fn = 0;
     for (let i = 0; i < FL * 4 && fn < FL; i++) {
       const cx = (r() * 2 - 1) * 78, cz = (r() * 2 - 1) * 78;
@@ -1055,7 +1131,7 @@ export class Environment {
   }
 
   update(time: number, dt: number) {
-    this.waterTime.value = time;
+    this.waterTime.value = WIND.time.value = time;
     this.moteTime.value = time;
     this.clouds.rotation.y += dt * 0.006;
     for (let i = 0; i < this.flags.length; i++) {
@@ -1077,6 +1153,7 @@ export class Environment {
 
   dispose() {
     disposeTree(this.group);
+    this.shoreTex?.dispose();
     this.group.removeFromParent();
   }
 }

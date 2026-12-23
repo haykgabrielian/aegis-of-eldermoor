@@ -24,7 +24,8 @@ const cache = new Map<string, THREE.BufferGeometry>();
 function G(key: string, make: () => Model): THREE.BufferGeometry {
   let g = cache.get(key);
   if (!g) {
-    g = make().build();
+    // tower bodies darken towards the ground they stand on
+    g = make().build(/-b\d$/.test(key) ? 0.38 : 0, 0.9);
     g.userData.shared = true;
     cache.set(key, g);
   }
@@ -170,11 +171,11 @@ function ice(L: number): TowerModel {
     const n = 4 + L;
     for (let k = 0; k < n; k++) {
       const a = (k / n) * PI * 2 + 0.3;
-      m.cone(0.3, 1.5 + (k % 2) * 0.6, 4, 0x9fe4ff, { p: [Math.cos(a) * 1.25, 1.0, Math.sin(a) * 1.25], r: [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35], glow: 1.5 });
+      m.cone(0.3, 1.5 + (k % 2) * 0.6, 4, 0x9fe4ff, { p: [Math.cos(a) * 1.25, 1.0, Math.sin(a) * 1.25], r: [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35], glow: 1.12 });
     }
     for (let k = 0; k < 3; k++) {
       const a = (k / 3) * PI * 2;
-      m.cone(0.2, 1.3, 4, 0xd8f4ff, { p: [Math.cos(a) * 1.0, H + 0.75, Math.sin(a) * 1.0], r: [-Math.sin(a) * 0.4, 0, Math.cos(a) * 0.4], glow: 1.4 });
+      m.cone(0.2, 1.3, 4, 0xd8f4ff, { p: [Math.cos(a) * 1.0, H + 0.75, Math.sin(a) * 1.0], r: [-Math.sin(a) * 0.4, 0, Math.cos(a) * 0.4], glow: 1.08 });
     }
     if (L >= 2) m.cyl(1.0, 1.06, 0.16, 6, 0xe6f6ff, { p: [0, 0.5 + sh * 0.55, 0], shade: 0 });
     if (L >= 3) {
@@ -186,11 +187,11 @@ function ice(L: number): TowerModel {
       m.cyl(0.98, 1.02, 0.14, 6, GOLD, { p: [0, 0.5 + sh * 0.82, 0], shade: 0 });
       for (let k = 0; k < 3; k++) {
         const a = (k / 3) * PI * 2 + PI / 3, cx = Math.cos(a), sz = Math.sin(a);
-        m.cone(0.46, H + 1.5, 4, 0x8fd8ff, { p: [cx * 1.72, (H + 1.5) / 2, sz * 1.72], r: [sz * 0.16, a, -cx * 0.16], glow: 1.7 });
-        m.cone(0.3, H * 0.62, 4, 0xd8f4ff, { p: [cx * 2.0 - sz * 0.42, H * 0.31, sz * 2.0 + cx * 0.42], r: [sz * 0.42, a, -cx * 0.42], glow: 1.5 });
-        m.cone(0.26, H * 0.5, 4, 0xd8f4ff, { p: [cx * 2.0 + sz * 0.42, H * 0.25, sz * 2.0 - cx * 0.42], r: [sz * 0.5, a, -cx * 0.5], glow: 1.5 });
+        m.cone(0.46, H + 1.5, 4, 0x8fd8ff, { p: [cx * 1.72, (H + 1.5) / 2, sz * 1.72], r: [sz * 0.16, a, -cx * 0.16], glow: 1.15 });
+        m.cone(0.3, H * 0.62, 4, 0xd8f4ff, { p: [cx * 2.0 - sz * 0.42, H * 0.31, sz * 2.0 + cx * 0.42], r: [sz * 0.42, a, -cx * 0.42], glow: 1.12 });
+        m.cone(0.26, H * 0.5, 4, 0xd8f4ff, { p: [cx * 2.0 + sz * 0.42, H * 0.25, sz * 2.0 - cx * 0.42], r: [sz * 0.5, a, -cx * 0.5], glow: 1.12 });
         const b = a + PI / 3;
-        m.gem(0.34, 0xbfeeff, { p: [Math.cos(b) * 1.75, 0.62, Math.sin(b) * 1.75], s: [1, 1.7, 1], glow: 2, shade: 0 });
+        m.gem(0.34, 0xbfeeff, { p: [Math.cos(b) * 1.75, 0.62, Math.sin(b) * 1.75], s: [1, 1.7, 1], glow: 1.3, shade: 0 });
       }
     }
     return m;
@@ -202,7 +203,7 @@ function ice(L: number): TowerModel {
   // level III: a star of three crossed crystals in place of the single shard
   const crystal = new THREE.Mesh(L >= 3
     ? G('ice-c3', () => new Model().gem(0.62, 0xffffff, { s: [1, 1.9, 1], shade: 0 }).gem(0.4, 0xffffff, { s: [1, 2.3, 1], r: [0, 0, 1.05], shade: 0 }).gem(0.4, 0xffffff, { s: [1, 2.3, 1], r: [0, 0, -1.05], shade: 0 }).gem(0.4, 0xffffff, { s: [1, 2.3, 1], r: [1.05, 0, 0], shade: 0 }).gem(0.4, 0xffffff, { s: [1, 2.3, 1], r: [-1.05, 0, 0], shade: 0 }))
-    : G('ice-c', () => new Model().gem(0.62, 0xffffff, { s: [1, 1.75, 1], shade: 0 })), glowMat(0xa8ecff, 0x2fa8ff, 1.6, 0.94));
+    : G('ice-c', () => new Model().gem(0.62, 0xffffff, { s: [1, 1.75, 1], shade: 0 })), glowMat(0xa8ecff, 0x2fa8ff, 0.8, 0.94));
   crystal.scale.setScalar(0.9 + L * 0.12);
   crystal.castShadow = true;
   head.add(crystal);
@@ -214,13 +215,13 @@ function ice(L: number): TowerModel {
       const m = new Model();
       for (let k = 0; k < n; k++) {
         const a = (k / n) * PI * 2;
-        m.gem(0.2, 0xbfeeff, { p: [Math.cos(a) * 1.25, (k % 2) * 0.5 - 0.25, Math.sin(a) * 1.25], s: [1, 1.9, 1], glow: 2.2, shade: 0 });
+        m.gem(0.2, 0xbfeeff, { p: [Math.cos(a) * 1.25, (k % 2) * 0.5 - 0.25, Math.sin(a) * 1.25], s: [1, 1.9, 1], glow: 1.4, shade: 0 });
       }
       return m;
     })));
   head.add(orbit);
   root.add(head);
-  return { root, head, recoil: null, spin: [crystal, orbit], float: [head], glow: crystal, glowBase: 1.6, muzzleY: H + 1.9, muzzleLen: 0, height: H + 3 };
+  return { root, head, recoil: null, spin: [crystal, orbit], float: [head], glow: crystal, glowBase: 0.8, muzzleY: H + 1.9, muzzleLen: 0, height: H + 3 };
 }
 
 function magic(L: number): TowerModel {

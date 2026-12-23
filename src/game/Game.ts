@@ -20,6 +20,7 @@ import { ProjectileSystem } from './Projectiles';
 import { Tower, WEAR_MAX } from './Towers';
 import { ThrownSystem } from './Thrown';
 import { loadJSON, saveJSON } from '../core/util';
+import { WIND } from '../render/geo';
 
 export type Phase = 'menu' | 'intro' | 'prep' | 'wave' | 'won' | 'lost';
 
@@ -548,7 +549,7 @@ export class Game {
     this.audio.play('thunk');
     if (!this.raidWarned) {
       this.raidWarned = true;
-      this.hooks.toast(`${by}s are striking your towers. Three blows in one wave cost a tower a level, once per wave. Slowed or frozen raiders cannot swing.`, 'bad');
+      this.hooks.toast(`${by.endsWith('us') ? by.slice(0, -2) + 'i' : by + 's'} are striking your towers. Three blows in one wave cost a tower a level, once per wave. Slowed or frozen raiders cannot swing.`, 'bad');
     }
     if (t.wear < WEAR_MAX) { if (t === this.selectedTower) this.hooks.selectionChanged(); return; }
     t.wear = 0;
@@ -836,6 +837,7 @@ export class Game {
     this.realTime += dt;
     this.cam.update(dt, REDUCED_MOTION.matches ? 0 : this.fx.shake, this.realTime);
     if (!this.paused) for (let i = 0; i < this.speed; i++) this.sim(dt);
+    WIND.amp.value = REDUCED_MOTION.matches ? 0 : 1;
     this.env.update(this.realTime, dt);
     this.enemies.render(this.time, this.selectedEnemy);
     if (this.towerBatch.dirty) this.towerBatch.rebuild(this.towers);

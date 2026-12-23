@@ -53,17 +53,28 @@ export class Noise {
   }
 }
 
+/** Bump when the shape of saved data changes, and add a step to MIGRATE that lifts the version before it. */
+export const SAVE_VERSION = 1;
+/** MIGRATE[n] turns data saved as version n into version n + 1. Version 0 is the bare object used before versions. */
+const MIGRATE: ((d: unknown) => unknown)[] = [(d) => d];
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
 export function loadJSON<T>(key: string, fallback: T): T {
   try {
-    const s = localStorage.getItem(key);
-    return s ? { ...fallback, ...JSON.parse(s) } : fallback;
+    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    if (!isObj(raw)) return fallback;
+    const wrapped = typeof raw.v === 'number' && isObj(raw.data);
+    let data: unknown = wrapped ? raw.data : raw;
+    for (let v = wrapped ? (raw.v as number) : 0; v < SAVE_VERSION; v++) data = MIGRATE[v](data);
+    return isObj(data) ? { ...fallback, ...data } : fallback;
   } catch {
     return fallback;
   }
 }
-export function saveJSON(key: string, v: unknown) {
+export function saveJSON(key: string, data: unknown) {
   try {
-    localStorage.setItem(key, JSON.stringify(v));
+    localStorage.setItem(key, JSON.stringify({ v: SAVE_VERSION, data }));
   } catch {
     /* storage unavailable */
   }

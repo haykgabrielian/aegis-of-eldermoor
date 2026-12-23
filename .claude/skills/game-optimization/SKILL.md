@@ -64,3 +64,19 @@ Verdant Coil has about 14k triangles of headroom left: any new scenery or tower 
 Ten realms: Glimmerdeep (cave, index 7) and Corsair Coast (coast, index 8) sit before Starfall Reach (index 9). JS budget raised from 210 to 225 kB for them (210.3 kB after).
 Chrome benchmark, every spot level III, wave 18: Glimmerdeep 120 FPS avg / 111 1% low, 165 draw calls, 407k triangles; Corsair Coast 120 / 109, 182 calls, 416k triangles.
 Lesson: the first cavern road was a full double spiral with 59 build spots; that run fell to 76-106 FPS with 30 FPS lows and 229 draw calls. Road length sets tower count, and tower count sets cost. Keep a realm near 300-330 road units and 31-41 spots.
+
+## Review fixes (2026-12-23)
+- `disposeTree` now calls `InstancedMesh.dispose()`: live GL buffers stay flat across realm switches (they grew by about 16 per switch).
+- Projectiles are one `InstancedMesh` per kind (`ProjectileSystem.draw`), hidden when empty.
+- Particles upload only live slots through `updateRanges`, reusing one range object per buffer.
+- Shadows: `World.fitShadow` fits the map to the ground in view (never wider than `SHADOW_HALF`), in size steps and whole texels. Plants the map can never reach are a separate mesh with no shadow pass.
+- Bloom runs at half resolution when the canvas is wider than 2200 px.
+- Adaptive resolution steps down below about 56 FPS, or 75 on a display that has shown it can go faster.
+- `LevelMap.heightAt` reads the drawn terrain grid; `terrain()` is for building a realm.
+- `SWAY` (wind) is the second shared model material, with `SWAY_DEPTH` for its shadows. Use it only for instanced plants.
+- Contact shading is baked: `Model.build(ao, aoH)` for models, `Environment.shadeGround` for terrain. No per-frame cost.
+- Keep ice effect colours near the bloom threshold (1.15): brighter ones merged into a white blob that hid enemies.
+
+Chrome benchmark, 3456x1924, 120 Hz, M4 Pro, every spot level III, wave 18:
+Verdant Coil 120 FPS average / 107.5 1% low, 196 draw calls, 559k triangles. Verdant Coil crossroads 120 / 108.7, 216 calls, 576k triangles. Stormcrown Pass 120 / 107.5, 210 calls, 417k triangles.
+Verdant Coil is still the tightest realm: about 41k triangles free, 24k on its crossroads. JS 218.6 kB gzipped of 225.

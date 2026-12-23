@@ -688,12 +688,12 @@ export class UI {
       el.textContent = String(g.lives);
       const f = g.lives / g.maxLives;
       const fill = $('#s-hpfill');
-      fill.style.width = f * 100 + '%';
+      fill.style.transform = `scaleX(${f})`;
       fill.className = f > 0.6 ? '' : f > 0.3 ? 'mid' : 'low';
     });
     this.set('#s-foes', 'foes', g.enemiesLeft, (el) => {
       el.textContent = String(g.enemiesLeft);
-      if (g.phase === 'wave') $('#wp-bar').style.width = (1 - g.enemiesLeft / Math.max(1, this.waveTotal)) * 100 + '%';
+      if (g.phase === 'wave') $('#wp-bar').style.transform = `scaleX(${Math.max(0, 1 - g.enemiesLeft / Math.max(1, this.waveTotal))})`;
     });
     this.set('#placing-hint', 'placing', g.placing, (el) => {
       el.classList.toggle('hidden', !g.placing);
@@ -729,7 +729,7 @@ export class UI {
     });
     const away = !!boss && boss.hidden;
     this.set('#bossbar', 'bossAway', away, (el) => el.classList.toggle('away', away));
-    if (boss) $('#bb-fill').style.width = (boss.hp / boss.maxHp) * 100 + '%';
+    if (boss) $('#bb-fill').style.transform = `scaleX(${boss.hp / boss.maxHp})`;
     // live selection values
     const t = g.selectedTower, e = g.selectedEnemy;
     if (t) {
@@ -738,7 +738,7 @@ export class UI {
       $('#selpanel').classList.toggle('stunned', t.stun > 0);
     } else if (e) {
       const f = $('#sp-ehp'), n = $('#sp-ehpn');
-      if (f) f.style.width = (e.hp / e.maxHp) * 100 + '%';
+      if (f) f.style.transform = `scaleX(${e.hp / e.maxHp})`;
       if (n) n.textContent = `${Math.ceil(e.hp)} / ${e.maxHp}`;
       const st = $('#sp-status');
       if (st) st.textContent = [e.freeze > 0 ? 'Frozen' : e.slow > 0 ? 'Slowed' : '', e.poisonT > 0 ? 'Poisoned' : '', e.haste > 0 ? 'Hastened' : ''].filter(Boolean).join(' · ') || 'Unaffected';
@@ -973,7 +973,7 @@ export class UI {
     const row = (k: string, v: string) => `<div><kbd>${k}</kbd><span>${v}</span></div>`;
     this.openModal('help', `<h3>Controls</h3><div class="keys">
       ${row('Left drag', 'Pan the camera')}${row('Right drag', 'Rotate the camera')}${row('Wheel', 'Zoom in and out')}${row('W A S D', 'Pan')}${row('Q / E', 'Rotate')}
-      ${row('1 – 6', 'Choose a tower to build')}${row('Shift + click', 'Build several in a row')}${row('U', 'Upgrade selected tower')}${row('X', 'Sell selected tower')}
+      ${row(`1 – ${TOWER_ORDER.length}`, 'Choose a tower to build')}${row('Shift + click', 'Build several in a row')}${row('U', 'Upgrade selected tower')}${row('X', 'Sell selected tower')}
       ${row('T', 'Cycle targeting priority')}${row('C', 'Centre on selection')}${row('H', 'Reset the camera')}${row('Space', 'Call the next wave')}${row('F', 'Toggle 2× speed')}${row('P', 'Pause')}${row('Esc', 'Cancel / menu')}
       </div><button class="mbtn small" data-act="close"><span>Done</span></button>`);
   }

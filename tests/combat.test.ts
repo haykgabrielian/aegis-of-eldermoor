@@ -1,0 +1,72 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { EnemySystem } from '../src/game/Enemies';
+import { ProjectileSystem } from '../src/game/Projectiles';
+import { ENEMIES } from '../src/config/enemies';
+import { LEVELS } from '../src/config/levels';
+import { LevelMap } from '../src/game/LevelMap';
+import type { Game } from '../src/game/Game';
+import type { Tower } from '../src/game/Towers';
+
+/** Stands in for anything that only draws or makes a noise. */
+const quiet = () => new Proxy({}, { get: () => () => {} });
+const map = new LevelMap(LEVELS[0]);
+let en: EnemySystem, shots: ProjectileSystem, onKill: ReturnType<typeof vi.fn>;
+const tower = (over = {}) => ({ buffPow: 0, dealt: 0, kills: 0, level: 1, stats: {}, ...over }) as unknown as Tower;
+
+beforeEach(() => {
+  onKill = vi.fn();
+  const game = { map, fx: quiet(), audio: quiet(), hooks: quiet(), particles: quiet(), towers: [], onKill, onLeak: vi.fn(), wave: 1, env: { portalPos: new THREE.Vector3() } } as unknown as Game;
+  en = new EnemySystem(game);
+  Object.assign(game, { enemies: en });
+  shots = new ProjectileSystem(game);
+});
+
+describe('damage', () => {
+  it('is blunted by armour for bolts but not for magic', () => {
+    const k = en.spawn('knight', 100, 1)!, d = ENEMIES.knight;
+    expect(en.hit(k, 100, 'physical', null)).toBeCloseTo(100 * (d.resist.physical ?? 1) * (1 - d.armor));
+    expect(en.hit(k, 100, 'magic', null)).toBeCloseTo(100 * (d.resist.magic ?? 1));
+  });
+  it('is raised by a War Banner and credited to the tower', () => {
+    const e = en.spawn('goblin', 100, 1)!, plain = en.hit(e, 10, 'magic', null), t = tower({ buffPow: 0.5 });
+    expect(en.hit(e, 10, 'magic', t)).toBeCloseTo(plain * 1.5);
+    expect(t.dealt).toBeCloseTo(plain * 1.5);
+  });
+  it('is cut by Shield Bearer cover and does nothing underground', () => {
+    const e = en.spawn('goblin', 100, 1)!, plain = en.hit(e, 10, 'magic', null);
+    e.guard = 1;
+    expect(en.hit(e, 10, 'magic', null)).toBeCloseTo(plain * 0.65);
+    e.hidden = true;
+    expect(en.hit(e, 10, 'magic', null)).toBe(0);
+  });
+  it('kills once', () => {
+    const e = en.spawn('goblin', 1, 1)!, t = tower();
+    en.hit(e, 1e6, 'magic', t);
+    en.hit(e, 1e6, 'magic', t);
+    expect(e.alive).toBe(false);
+    expect(onKill).toHaveBeenCalledTimes(1);
+    expect(t.kills).toBe(1);
+  });
+});
+
+describe('homing shots', () => {
+  const fly = () => { for (let i = 0; i < 600 && shots.count; i++) shots.update(1 / 60); };
+  it('hit the enemy they were fired at', () => {
+    const e = en.spawn('orc', 1, 1)!, hp = e.hp;
+    shots.fireHoming('orb', tower(), e.pos.x + 12, e.pos.y + 5, e.pos.z, e, 5);
+    fly();
+    expect(shots.count).toBe(0);
+    expect(e.hp).toBeLessThan(hp);
+  });
+  it('do not chase a new enemy that reuses the dead target\'s object', () => {
+    const e = en.spawn('orc', 1, 1)!;
+    shots.fireHoming('orb', tower(), e.pos.x + 12, e.pos.y + 5, e.pos.z, e, 5);
+    // the pool hands the same object back as another enemy, with a new id
+    e.id += 1000;
+    const hp = e.hp;
+    fly();
+    expect(shots.count).toBe(0);
+    expect(e.hp).toBe(hp);
+  });
+});

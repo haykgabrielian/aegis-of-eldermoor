@@ -276,7 +276,23 @@ export class LevelMap {
     return h;
   }
 
+  private grid: { h: Float32Array; n: number; size: number } | null = null;
+  /** Heights of the drawn terrain mesh: `n` x `n` samples over a square `size` units wide. */
+  setGrid(h: Float32Array, n: number, size: number) {
+    this.grid = { h, n, size };
+  }
+
+  /** Ground height, read from the drawn mesh once it exists; worked out from scratch before that or off its edge. */
   heightAt(x: number, z: number): number {
+    const g = this.grid;
+    if (g) {
+      const k = (g.n - 1) / g.size, fx = (x + g.size / 2) * k, fz = (z + g.size / 2) * k;
+      const ix = Math.floor(fx), iz = Math.floor(fz);
+      if (ix >= 0 && iz >= 0 && ix < g.n - 1 && iz < g.n - 1) {
+        const i = iz * g.n + ix, tx = fx - ix;
+        return lerp(lerp(g.h[i], g.h[i + 1], tx), lerp(g.h[i + g.n], g.h[i + g.n + 1], tx), fz - iz);
+      }
+    }
     return this.terrain(x, z);
   }
 

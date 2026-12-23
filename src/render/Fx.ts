@@ -13,7 +13,7 @@ const V: number[] = [0, 0, 0];
 // HDR colours (linear). Values above 1 feed the bloom pass.
 export const C = {
   fire: [3.2, 1.5, 0.3] as RGB, fireHot: [4.0, 3.0, 1.2] as RGB, ember: [1.6, 0.25, 0.02] as RGB, smoke: [0.16, 0.15, 0.14] as RGB, smokeL: [0.5, 0.48, 0.45] as RGB,
-  ice: [0.7, 1.7, 3.0] as RGB, iceW: [2.2, 2.8, 3.2] as RGB, iceD: [0.1, 0.4, 1.2] as RGB,
+  ice: [0.7, 1.7, 3.0] as RGB, iceW: [2.2, 2.8, 3.2] as RGB, iceD: [0.1, 0.4, 1.2] as RGB, iceMist: [0.5, 0.68, 0.85] as RGB,
   magic: [2.6, 0.7, 3.4] as RGB, magicD: [0.5, 0.05, 1.2] as RGB, magicW: [3.2, 2.2, 3.6] as RGB,
   poison: [0.7, 2.4, 0.25] as RGB, poisonD: [0.12, 0.5, 0.05] as RGB, poisonS: [0.3, 0.55, 0.12] as RGB,
   bolt: [1.6, 2.8, 3.6] as RGB, boltD: [0.2, 0.5, 1.6] as RGB,
@@ -190,17 +190,17 @@ export class Fx {
   }
 
   frostHit(x: number, y: number, z: number, r: number) {
-    this.burst(true, x, y, z, 16, 5, 0.5, 0.5, 0.05, C.iceW, C.iceD, 4, 2.5, 1);
-    this.burst(false, x, y, z, 5, 1.6, 0.9, 1.0, 2.6, C.iceW, C.ice, -0.3, 1.5, 0.4, 0.3);
+    // bright sparks stay small and the mist stays below the bloom threshold, so chilled enemies stay visible
+    this.burst(true, x, y, z, 12, 5, 0.45, 0.32, 0.04, C.ice, C.iceD, 4, 2.5, 1);
+    this.burst(false, x, y, z, 4, 1.6, 0.8, 0.8, 2.2, C.iceMist, C.iceMist, -0.3, 1.5, 0.4, 0.2);
     this.ring(x, y - 0.3, z, 0.3, r, 0.35, C.ice);
   }
 
   frostNova(x: number, y: number, z: number, r: number) {
-    this.ring(x, y, z, 0.5, r, 0.55, C.iceW);
-    this.ring(x, y + 0.2, z, 0.2, r * 0.8, 0.75, C.ice);
-    for (let i = 0; i < 60; i++) {
+    this.ring(x, y, z, 0.5, r, 0.55, C.ice);
+    for (let i = 0; i < 40; i++) {
       const a = R() * 6.283, s = r * (1.2 + R() * 0.8);
-      this.p.emit(true, x, y + 0.4 + R() * 0.8, z, Math.cos(a) * s, R() * 2, Math.sin(a) * s, 0.5 + R() * 0.35, 0.55, 0.05, C.iceW, C.iceD, 1, 2, 1.8);
+      this.p.emit(true, x, y + 0.4 + R() * 0.8, z, Math.cos(a) * s, R() * 2, Math.sin(a) * s, 0.5 + R() * 0.35, 0.42, 0.05, C.ice, C.iceD, 0.9, 2, 1.8);
     }
   }
 
