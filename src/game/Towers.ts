@@ -13,7 +13,7 @@ const RALLY: [number, number, number] = [C.gold[0] * 0.3, C.gold[1] * 0.3, C.gol
 const STUN_A = [C.red, C.poison, C.iceW, C.dust], STUN_B = [C.ember, C.poisonD, C.ice, C.dustD];
 
 /** Raider blows a tower takes in one wave before it loses a level. */
-export const WEAR_MAX = 3;
+export const WEAR_MAX = 4;
 
 export class Tower {
   readonly def: TowerDef;

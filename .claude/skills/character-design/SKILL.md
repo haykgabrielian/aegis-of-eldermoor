@@ -7,7 +7,7 @@ description: Character and unit design rules for this project's enemies and towe
 
 1. **Silhouette first.** Each enemy and tower must be identifiable as a flat black shape from the default top-down-ish camera, at the size it actually appears.
 2. **Shape language carries role:** small and spiky reads fast and fragile, square and wide reads tough, triangles read dangerous. Colour and detail support the shape, never replace it.
-3. **Size communicates threat.** Scale steps between classes should be obvious (runner < soldier < brute < giant < boss).
+3. **Size communicates threat.** Scale steps between classes should be obvious (runner < soldier < brute < giant < boss). Heights since 2026-12-24 (user found the troops too small beside the bosses): Scavenger 1.9, soldiers 2.5-3.1, Colossus 3.8, bosses 5.2-6.6. `scale` and `height` are looks; `radius` is balance.
 4. **Grayscale test.** Units must separate from the ground and from each other without colour; do not rely on hue alone (colour-blind players).
 5. **Small, deliberate palette** with one signature colour per unit. If everything is high-contrast, nothing stands out; keep the brightest values for gameplay-critical things (projectiles, the boss, the selected unit).
 6. **Units must pop against every realm's ground.** Re-check after any palette change.

@@ -68,6 +68,8 @@ export class Enemy {
   sink = 0;
   /** While above zero, physical hits are blown aside (Storm Roc gale). */
   ward = 0;
+  /** Hits left in the Salt Nhang's crust. */
+  crust = 0;
   /** Seconds of Shield Bearer cover left. */
   guard = 0;
 
@@ -82,8 +84,12 @@ export class Enemy {
 const DEATH_COLORS: Record<EnemyId, RGB> = {
   goblin: [0.6, 0.38, 0.2], skeleton: C.bone, orc: [0.45, 0.2, 0.12], knight: [0.6, 0.65, 0.72], troll: [0.6, 0.48, 0.3], dragon: [0.7, 0.15, 0.1], shaman: [0.3, 0.7, 0.5], bearer: [0.4, 0.55, 0.75], bat: [0.3, 0.22, 0.4], boss: [0.5, 0.05, 0.05],
   wyrm: [0.75, 0.6, 0.3], treant: [0.35, 0.5, 0.2], giant: [0.6, 0.85, 1.0],
-  titan: [0.65, 0.35, 0.22], lich: C.bone, roc: [0.8, 0.9, 1.0], infernal: [0.9, 0.3, 0.05], herald: [0.5, 0.3, 0.9], golem: [0.4, 0.9, 1.0], kraken: [0.6, 0.25, 0.4],
+  titan: [0.65, 0.35, 0.22], lich: C.bone, roc: [0.8, 0.9, 1.0], infernal: [0.9, 0.3, 0.05], herald: [0.5, 0.3, 0.9], golem: [0.4, 0.9, 1.0], kraken: [0.4, 0.16, 0.55], nhang: [0.95, 0.8, 0.85], dev: [0.5, 0.34, 0.24],
 };
+/** Which of the Dev's heads wards off a damage type: 0 iron (falls first), 1 witch, 2 horned (falls with him). */
+const DEV_HEAD: Record<DamageType, number> = { physical: 0, explosive: 0, magic: 1, lightning: 1, frost: 2, poison: 2 };
+/** Hits the Nhang's salt takes to crack: the crust it arrives in, the thinner one that grows back, and the seconds between. */
+const CRUST = 40, CRUST_AGAIN = 26, CRUST_REGROW = 9;
 const DIE_TIME = 0.75;
 const MAX_BARS = 420;
 
@@ -109,7 +115,7 @@ export class EnemySystem {
 
   constructor(private game: Game) {
     // limbs are too thin to read as shadows from above; skipping them halves the shadow-pass work
-    const casts = (id: EnemyId, k: PartKind) => ENEMIES[id].scale > 0.6 && (k === 'body' || k === 'head' || k === 'wingL' || k === 'wingR');
+    const casts = (id: EnemyId, k: PartKind) => ENEMIES[id].scale > 0.6 && (k === 'body' || k.startsWith('head') || k === 'shell' || k === 'wingL' || k === 'wingR');
     for (const id of ENEMY_ORDER) {
       const vis = (this.visuals[id] = enemyVisual(id));
       const cap = ENEMIES[id].cap;
@@ -198,6 +204,7 @@ export class EnemySystem {
     e.ab2T = 4;
     e.hidden = false;
     e.sink = e.ward = e.guard = 0;
+    e.crust = type === 'nhang' ? CRUST : 0;
     if (!def.boss) e.abT = 1 + Math.random() * 2;
     if (def.flying) {
       e.ax = map.spawn.x;
@@ -240,6 +247,13 @@ export class EnemySystem {
     if (e.guard > 0) mult *= 0.65;
     // the Crystal Golem's shell halves every blow until it breaks
     if (e.type === 'golem' && e.summoned < 10) mult *= 0.5;
+    // each of the Dev's heads halves its own two kinds of damage while it stands
+    if (e.type === 'dev' && e.summoned <= DEV_HEAD[type] * 10) mult *= 0.5;
+    if (e.crust > 0) {
+      // the salt lets a tenth through; only a real blow chips it, not poison ticking away
+      mult *= 0.1;
+      if (!quiet && --e.crust === 0) this.crack(e);
+    }
     const dmg = amount * mult * (src ? 1 + src.buffPow : 1);
     e.hp -= dmg;
     if (!quiet) e.flash = 1;
@@ -248,6 +262,17 @@ export class EnemySystem {
     if (dmg >= 1 && (!quiet || Math.random() < 0.6)) g.hooks.damageText(e.pos.x, e.topY, e.pos.z, Math.round(dmg), type, mult > 1.15 ? 1 : mult < 0.7 ? -1 : 0);
     if (e.hp <= 0) this.kill(e, src);
     return dmg;
+  }
+
+  /** The Nhang's crust gives way: it reels, and is open to harm until the salt grows back. */
+  private crack(e: Enemy) {
+    const g = this.game;
+    e.abT = CRUST_REGROW;
+    e.stagger = 0.7;
+    g.fx.burst(true, e.pos.x, e.pos.y + 2.5, e.pos.z, 26, 8, 0.7, 0.6, 0.05, C.iceW, C.dust, 6, 2, 2);
+    g.fx.ring(e.pos.x, e.pos.y + 0.4, e.pos.z, 1, 8, 0.6, C.iceW);
+    g.audio.play('explosion');
+    if (e.summoned++ === 0) g.hooks.toast('The salt crust cracks. Strike the Nhang before it grows back', 'good');
   }
 
   private kill(e: Enemy, src: Tower | null) {
@@ -559,7 +584,7 @@ export class EnemySystem {
     g.audio.play('summon');
   }
 
-  /** Titan, Lich King, Storm Roc, Infernal Lord and Void Herald. */
+  /** Titan, Salt Nhang, Dev, Lich King, Storm Roc, Infernal Lord and Void Herald. */
   private guardianAI(e: Enemy, dt: number) {
     const g = this.game, x = e.pos.x, y = e.pos.y, z = e.pos.z;
     const first = (msg: string) => e.summoned++ === 0 && g.hooks.toast(msg, 'bad');
@@ -598,6 +623,26 @@ export class EnemySystem {
         if (e.ab2T <= 0) { e.ab2T = 0.5; e.haste = 0.8; }
         break;
       }
+      case 'nhang': {
+        if (e.crust > 0 || e.abT > 0) break;
+        e.crust = CRUST_AGAIN;
+        g.fx.ring(x, y + 0.4, z, 6, 1, 0.6, C.iceW);
+        g.audio.play('nova');
+        break;
+      }
+      case 'dev': {
+        const lost = e.summoned / 10;
+        if (lost > 1 || e.hp > e.maxHp * (lost ? 1 / 3 : 2 / 3)) break;
+        e.summoned += 10;
+        e.stagger = 0.8;
+        e.haste = 4;
+        this.stunNear(e, 11, 2.4, 0);
+        g.fx.burst(false, x, y + 5.5, z, 20, 7, 0.9, 0.6, 1.8, C.stone, C.dustD, 14, 1, 4, 0.9);
+        g.fx.stomp(x, y, z, 11);
+        g.audio.play('roar');
+        g.hooks.toast(lost ? 'The witch head falls. Magic and lightning bite in full' : 'The iron head falls. Arrows and shells bite in full', 'bad');
+        break;
+      }
       case 'kraken': {
         if (e.abT > 0) break;
         // tentacles drag the two nearest working towers under
@@ -618,7 +663,7 @@ export class EnemySystem {
         if (!n) { e.abT = 1.5; break; }
         e.abT = 10;
         e.stagger = 0.5;
-        g.audio.play('whoosh');
+        g.audio.play('roar');
         first('Tentacles! The Kraken drags your nearest towers under');
         break;
       }
@@ -738,33 +783,52 @@ export class EnemySystem {
       const sw = vis.swing * (e.dying ? 0.2 : 1);
       for (let k = 0; k < vis.parts.length; k++) {
         const part = vis.parts[k];
+        // heads that have fallen and salt that has cracked are simply not there
+        const gone = part.kind === 'headL' ? e.summoned >= 10 : part.kind === 'headR' ? e.summoned >= 20 : part.kind === 'shell' && e.crust <= 0;
         let ax = 0, ay = 0, az = 0;
         switch (part.kind) {
           case 'legL': ax = sn * sw; break;
           case 'legR': ax = -sn * sw; break;
           case 'armL': ax = -sn * sw * 0.8; break;
           case 'armR': ax = sn * sw * 0.45 - 0.6; break;
+          case 'shell':
           case 'body': if (e.def.flying) ax = 0; else { az = sn * 0.05; ay = sn * 0.07; } break;
           case 'head': if (e.def.flying) ax = Math.sin(e.phase * 0.5) * 0.12; else { ay = Math.sin(e.phase * 0.5) * 0.14; ax = -vis.lean * 0.8; } break;
+          case 'headL': ay = Math.sin(e.phase * 0.5 + 2) * 0.2; ax = Math.sin(time * 1.1) * 0.1; break;
+          case 'headR': ay = Math.sin(e.phase * 0.5 + 4) * 0.2; ax = Math.sin(time * 1.3 + 2) * 0.1; break;
           case 'wingL': az = sn * 0.7 + 0.12; break;
           case 'wingR': az = -(sn * 0.7 + 0.12); break;
           case 'tail': ay = Math.sin(e.phase * 0.5) * 0.35; ax = Math.cos(e.phase) * 0.08; break;
         }
+        if (vis.writhe) {
+          // left and right coil out of step; the arms lash down while it drags towers under
+          const side = part.kind.endsWith('L') ? 1 : -1, w = e.dying ? 0.2 : 1, q = time * 1.9 + e.id + side * 0.9;
+          if (part.kind.startsWith('arm')) {
+            ax = (Math.sin(q) * 0.2 + (e.stagger > 0 ? Math.sin(Math.min(1, e.stagger * 2) * Math.PI) * 0.9 : 0)) * w;
+            ay = Math.sin(q * 0.6) * 0.16 * w;
+            az = Math.cos(q * 0.8) * 0.14 * w;
+          } else if (part.kind.startsWith('leg')) {
+            ax = Math.sin(q * 0.7) * 0.04 * w;
+            ay = side * sn * sw + Math.sin(q) * 0.07 * w;
+          }
+        }
         _e2.set(ax, ay, az);
-        _loc.makeRotationFromEuler(_e2).setPosition(part.pivot[0], part.pivot[1], part.pivot[2]);
+        if (gone) _loc.makeScale(0, 0, 0);
+        else _loc.makeRotationFromEuler(_e2);
+        _loc.setPosition(part.pivot[0], part.pivot[1], part.pivot[2]);
         _out.multiplyMatrices(_root, _loc);
         meshes[k].setMatrixAt(idx, _out);
         meshes[k].setColorAt(idx, _c);
       }
 
       if (e.alive && !e.hidden) {
-        if ((e.hp < e.maxHp || e === selected || e.def.scale > 1.2) && bars < MAX_BARS) {
+        if ((e.hp < e.maxHp || e === selected || e.def.radius >= 1.2) && bars < MAX_BARS) {
           bp[bars * 3] = e.pos.x;
           bp[bars * 3 + 1] = e.topY;
           bp[bars * 3 + 2] = e.pos.z;
           bd[bars * 3] = e.hp / e.maxHp;
           bd[bars * 3 + 1] = clamp(0.9 + e.def.radius * 0.9, 1.2, 3.4);
-          bd[bars * 3 + 2] = e.freeze > 0 || e.slow > 0 ? 1 : 0;
+          bd[bars * 3 + 2] = e.freeze > 0 || e.slow > 0 || e.crust > 0 ? 1 : 0;
           bars++;
         }
         if (e.freeze > 0 && ice < 120) {

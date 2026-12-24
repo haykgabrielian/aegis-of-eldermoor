@@ -242,7 +242,7 @@ export class Game {
     this.world.applyPalette(this.level.palette);
     this.cam.heightAt = (x, z) => this.map.heightAt(x, z);
     const b = this.level.biome;
-    this.audio.setAmbient(b === 'jungle' ? 'jungle' : b === 'graveyard' || b === 'sky' || b === 'void' || b === 'cave' ? 'snow' : this.level.ambient);
+    this.audio.setAmbient(b === 'jungle' ? 'jungle' : b === 'graveyard' || b === 'sky' || b === 'void' || b === 'cave' ? 'snow' : this.level.ambient === 'leaves' ? 'motes' : this.level.ambient);
   }
 
   private clearLevel() {
@@ -607,7 +607,7 @@ export class Game {
   }
 
   /**
-   * A raider's missile landing. Each one shakes the tower for a moment; the third in one wave costs it a level,
+   * A raider's missile landing. Each one shakes the tower for a moment; the WEAR_MAXth in one wave costs it a level,
    * and a level I tower is torn down. Wear is mended when the wave is cleared.
    */
   strikeTower(t: Tower, by: string) {
@@ -619,7 +619,7 @@ export class Game {
     this.audio.play('thunk');
     if (!this.raidWarned) {
       this.raidWarned = true;
-      this.hooks.toast(`${by.endsWith('us') ? by.slice(0, -2) + 'i' : by + 's'} are striking your towers. Three blows in one wave cost a tower a level, once per wave. Slowed or frozen raiders cannot swing.`, 'bad');
+      this.hooks.toast(`${by.endsWith('us') ? by.slice(0, -2) + 'i' : by + 's'} are striking your towers. ${WEAR_MAX} blows in one wave cost a tower a level, once per wave. Slowed or frozen raiders cannot swing.`, 'bad');
     }
     if (t.wear < WEAR_MAX) { if (t === this.selectedTower) this.hooks.selectionChanged(); return; }
     t.wear = 0;

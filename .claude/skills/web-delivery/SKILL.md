@@ -21,3 +21,6 @@ description: Rules for shipping this game as a web page - load time, bundle size
 - `vercel.json` sets the Vite preset, `npm ci`, `npm run build`, output `dist`, and a one-year immutable cache on `/assets/*` (those file names carry a content hash). Never cache `index.html` that way.
 - The game is static only: add no serverless or edge functions, so it costs no function or CPU allowance on the free plan.
 - The Hobby plan is for non-commercial use; ads or payments need a paid plan.
+
+## On-demand page (added 2026-12-25)
+- The realm map and About pages live in `src/ui/atlas.ts`, loaded as a file of their own (8 kB gzipped) in idle time once the menu is up. Keep map outlines, ink drawings and page text there, never in `UI.ts`: it is what keeps the first download under 225 kB.

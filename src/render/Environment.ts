@@ -14,6 +14,39 @@ const _c2 = new THREE.Color(), _c3 = new THREE.Color();
 /** Width of the terrain mesh, and its vertices along each side. */
 const GROUND = 310, GROUND_N = 237;
 
+/** Tiling pattern for the salt lake. Red: distance to the nearest crack between salt plates. Green: soft noise. */
+function saltTexture() {
+  const N = 256, C = 9, data = new Uint8Array(N * N * 4);
+  const rnd = (i: number, j: number, k: number) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+  const wrap = (i: number, n: number) => ((i % n) + n) % n;
+  const noise = (x: number, y: number, n: number) => {
+    const i = Math.floor(x), j = Math.floor(y), u = smoothstep(0, 1, x - i), v = smoothstep(0, 1, y - j);
+    const g = (a: number, b: number) => rnd(wrap(a, n), wrap(b, n), n);
+    return lerp(lerp(g(i, j), g(i + 1, j), u), lerp(g(i, j + 1), g(i + 1, j + 1), u), v);
+  };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = x / N, v = y / N, cx = Math.floor(u * C), cy = Math.floor(v * C);
+    let d1 = 9, d2 = 9;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const a = wrap(cx + i, C), b = wrap(cy + j, C);
+      const d = Math.hypot(cx + i + rnd(a, b, 1) - u * C, cy + j + rnd(a, b, 2) - v * C);
+      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    }
+    const o = (y * N + x) * 4;
+    data[o] = Math.min(1, d2 - d1) * 255;
+    data[o + 1] = (noise(u * 5, v * 5, 5) * 0.55 + noise(u * 11, v * 11, 11) * 0.29 + noise(u * 23, v * 23, 23) * 0.16) * 255;
+    data[o + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, N, N);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
 /** Everything static in a level: terrain, road, water, props, castle, portal, sky dressing. */
 export class Environment {
   readonly group = new THREE.Group();
@@ -32,6 +65,7 @@ export class Environment {
   private rand: () => number;
   /** Ground height around the water line, for the foam along the shore. */
   private shoreTex: THREE.DataTexture | null = null;
+  private saltTex: THREE.DataTexture | null = null;
   /** Contact shading: how much light each terrain vertex keeps (1 = all). */
   private groundAO!: Float32Array;
   private groundCol!: THREE.BufferAttribute;
@@ -247,9 +281,11 @@ export class Environment {
       mat.emissive.setHex(astral ? 0x7a4aff : 0xc8d4f0);
       mat.emissiveIntensity = astral ? 1.0 : 0.22;
     }
-    const time = this.waterTime, shore = this.shoreTex, foam = this.map.def.biome === 'coast' ? 0.85 : 0.6;
+    const time = this.waterTime, shore = this.shoreTex, salt = this.map.def.biome === 'salt', sea = salt || this.map.def.biome === 'coast', foam = sea ? 0.85 : 0.6;
+    if (salt) this.saltTex = saltTexture();
+    const crust = this.saltTex;
     // the shader text below depends on these, which the function's own source does not show
-    mat.customProgramCacheKey = () => `water-${lava}-${clouds}-${astral}-${foam}`;
+    mat.customProgramCacheKey = () => `water-${lava}-${clouds}-${astral}-${foam}-${salt}`;
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = time;
       sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
@@ -261,11 +297,22 @@ export class Environment {
         // foam along the shore: a soft edge with ripples rolling in, from the terrain height under each pixel
         sh.uniforms.uShore = { value: shore };
         sh.vertexShader = 'varying vec2 vShore;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vShore = (modelMatrix * vec4(position, 1.0)).xz;');
-        sh.fragmentShader = 'uniform float uTime;\nuniform sampler2D uShore;\nvarying vec2 vShore;\n' + sh.fragmentShader.replace(
+        if (salt) sh.uniforms.uSalt = { value: crust };
+        sh.fragmentShader = 'uniform float uTime;\nuniform sampler2D uShore;\nuniform sampler2D uSalt;\nvarying vec2 vShore;\n' + sh.fragmentShader.replace(
           '#include <color_fragment>',
           `#include <color_fragment>
            float gh = texture2D(uShore, (vShore / ${GROUND.toFixed(1)} + 0.5) * ${((GROUND_N - 1) / GROUND_N).toFixed(6)} + ${(0.5 / GROUND_N).toFixed(6)}).r * 6.0 - 4.0;
            float near = smoothstep(-1.5, -0.1, gh) * step(max(abs(vShore.x), abs(vShore.y)), ${(GROUND / 2 - 1).toFixed(1)});
+${salt ? `
+           // salt lake: deep teal, rose shallows, and sheets of white crust cracked into plates
+           float big = texture2D(uSalt, vShore * 0.0052 + 0.13).g, mid = texture2D(uSalt, vShore * 0.019 + uTime * 0.0006).g;
+           float shoal = big * 0.72 + mid * 0.28 + smoothstep(-3.0, -0.6, gh) * 0.3 * step(max(abs(vShore.x), abs(vShore.y)), 154.0);
+           diffuseColor.rgb = mix(diffuseColor.rgb * 0.62, diffuseColor.rgb * 1.15, smoothstep(0.3, 0.5, shoal));
+           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.47, 0.5), 0.62 * smoothstep(0.52, 0.62, shoal));
+           float plate = texture2D(uSalt, vShore * 0.031).r;
+           float sheet = smoothstep(0.6, 0.68, shoal);
+           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.86, 0.84), sheet * mix(0.95, 0.5, smoothstep(0.05, 0.22, plate)));
+           diffuseColor.rgb += 0.05 * smoothstep(0.62, 0.7, mid) * (1.0 - sheet);` : ''}
            float roll = sin(gh * 6.5 - uTime * 1.3 + sin(vShore.x * 0.31 + vShore.y * 0.23) * 1.5 + sin(vShore.x * 1.1 - vShore.y * 0.9) * 0.5);
            float foam = near * near * (0.3 + 0.7 * smoothstep(0.1, 0.9, roll)) * ${foam.toFixed(2)};
            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.96, 1.0), foam);
@@ -311,7 +358,7 @@ export class Environment {
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = WATER_Y;
     if (clouds) mesh.scale.setScalar(5);
-    if (this.map.def.biome === 'coast') { mesh.scale.set(3, 3, 1); this.buildWreck(); }
+    if (sea) { mesh.scale.set(3, 3, 1); this.buildWreck(); }
     mesh.receiveShadow = !lava;
     this.group.add(mesh);
   }
@@ -364,7 +411,7 @@ export class Environment {
   private buildPads() {
     const pads = this.map.pads;
     const geo = new Model()
-      .cyl(2.0, 2.25, 0.36, 12, STONE_D, { p: [0, 0.1, 0], shade: 0.1 })
+      .cyl(2.0, 2.25, 0.36, 12, this.map.def.biome === 'salt' ? this.pal.roof : STONE_D, { p: [0, 0.1, 0], shade: 0.1 }) // turquoise, or it would vanish on white salt
       .cyl(1.72, 1.72, 0.08, 12, STONE_L, { p: [0, 0.31, 0], shade: 0 })
       .cyl(1.2, 1.2, 0.04, 8, STONE, { p: [0, 0.36, 0], shade: 0 });
     for (let k = 0; k < 6; k++) {
@@ -402,7 +449,7 @@ export class Environment {
   }
 
   // ------------------------------------------------------------- vegetation
-  /** A wrecked ship aground in the shallows of the pirate isles. */
+  /** A wrecked ship aground in the shallows of an open sea or salt lake. */
   private buildWreck() {
     const map = this.map;
     for (let k = 0; k < 60; k++) {
@@ -500,9 +547,32 @@ export class Environment {
       .ball(1.35, pal.leafA, { p: [0, 2.3, 0], s: [1, 0.48, 1], glow: 1.12 }, 1)
       .cyl(0.12, 0.2, 1.0, 5, pal.trunk, { p: [0.95, 0.5, 0.3] })
       .ball(0.62, pal.leafB, { p: [0.95, 1.05, 0.3], s: [1, 0.5, 1], glow: 1.3 }, 0);
+    // autumn trees: a round maple and a slim golden birch
+    const maple = new Model()
+      .cyl(0.2, 0.36, 2.2, 5, pal.trunk, { p: [0, 1.1, 0] })
+      .ball(1.55, pal.leafA, { p: [0, 3.2, 0], s: [1.05, 0.85, 1.05] }, 0)
+      .ball(1.1, pal.leafB, { p: [0.75, 2.75, 0.5], glow: 1.05 }, 0)
+      .ball(1.05, pal.leafA, { p: [-0.7, 2.8, -0.45], glow: 0.88 }, 0)
+      .ball(0.85, pal.leafB, { p: [0.1, 4.25, -0.05], glow: 1.12 }, 0);
+    const birch = new Model()
+      .cyl(0.11, 0.18, 3.0, 5, 0xe8e2d4, { p: [0, 1.5, 0] })
+      .box(0.3, 0.07, 0.3, 0x3a322c, { p: [0, 1.0, 0], shade: 0 })
+      .ball(0.95, pal.pine, { p: [0, 3.0, 0], s: [1, 1.3, 1] }, 0)
+      .ball(0.68, pal.pine, { p: [0.15, 4.3, 0.05], s: [1, 1.35, 1], glow: 1.12 }, 0);
+    // salt lake: banded pillars of salt, and pink tamarisk
+    const pillar = new Model()
+      .cyl(0.55, 0.85, 1.0, 6, pal.pine, { p: [0, 0.45, 0] })
+      .cyl(0.62, 0.5, 0.3, 6, pal.leafB, { p: [0, 1.1, 0], glow: 1.05 })
+      .cyl(0.34, 0.6, 1.1, 6, pal.pine, { p: [0.05, 1.8, 0], r: [0, 0.4, -0.06] })
+      .cone(0.4, 1.0, 5, 0xffffff, { p: [0.12, 2.8, 0], r: [0, 0, -0.08] })
+      .cone(0.36, 1.1, 5, pal.pine, { p: [0.85, 0.5, 0.3], r: [0, 0, -0.2] });
+    const tamarisk = new Model()
+      .cyl(0.09, 0.16, 1.3, 4, pal.trunk, { p: [0, 0.6, 0], r: [0, 0, 0.15] })
+      .ball(0.85, pal.leafA, { p: [-0.1, 1.7, 0], s: [1.2, 0.75, 1.1] }, 0)
+      .ball(0.6, pal.leafB, { p: [0.55, 1.95, 0.2], s: [1.1, 0.8, 1] }, 0);
     const biome = map.def.biome;
-    const pine = { desert: palm, jungle: canopy, mountain: fir, canyon: cactus, graveyard: dead, sky: canopy, volcano: dead, void: crystal, cave: shroom, coast: palm }[biome];
-    const leaf = { desert: cactus, jungle: palm, mountain: snag, canyon: cactus, graveyard: willow, sky: fir, volcano: dead, void: crystal, cave: crystal, coast: canopy }[biome];
+    const pine = { desert: palm, jungle: canopy, mountain: fir, canyon: cactus, graveyard: dead, sky: canopy, volcano: dead, void: crystal, cave: shroom, coast: palm, forest: maple, salt: pillar }[biome];
+    const leaf = { desert: cactus, jungle: palm, mountain: snag, canyon: cactus, graveyard: willow, sky: fir, volcano: dead, void: crystal, cave: crystal, coast: canopy, forest: birch, salt: tamarisk }[biome];
     const bush = new Model()
       .ball(0.6, pal.bush, { p: [0, 0.35, 0], s: [1, 0.8, 1] }, 0)
       .ball(0.42, pal.bush, { p: [0.45, 0.28, 0.2], glow: 1.15 }, 0)
@@ -561,6 +631,12 @@ export class Environment {
       } else if (biome === 'coast') {
         if (r() > forest * 0.5 + 0.14) continue;
         r() < 0.85 ? pines.push(item) : leaves.push(item);
+      } else if (biome === 'forest') {
+        if (r() > forest * 0.6 + 0.12) continue;
+        r() < 0.68 ? pines.push(item) : leaves.push(item);
+      } else if (biome === 'salt') {
+        if (r() > forest * 0.34 + 0.1) continue;
+        r() < 0.5 ? pines.push(item) : leaves.push(item);
       } else if (biome === 'cave') {
         if (r() > forest * 0.4 + 0.06) continue;
         r() < 0.55 ? pines.push(item) : leaves.push(item);
@@ -577,7 +653,7 @@ export class Environment {
       const x = (r() * 2 - 1) * 120, z = (r() * 2 - 1) * 120;
       const h = free(x, z, 4.4, 4.4);
       if (h < -50 || h > 30) continue;
-      (r() < ({ desert: 0.6, jungle: 0.8, mountain: 0.2, canyon: 0.35, graveyard: 0.25, sky: 0.7, volcano: 0.15, void: 0.3, cave: 0.3, coast: 0.7 }[biome]) ? bushes : rocks).push({ x, y: h - 0.05, z, s: 0.5 + r() * r() * 1.4, rot: r() * 6.28, tint: 0.8 + r() * 0.4 });
+      (r() < ({ desert: 0.6, jungle: 0.8, mountain: 0.2, canyon: 0.35, graveyard: 0.25, sky: 0.7, volcano: 0.15, void: 0.3, cave: 0.3, coast: 0.7, forest: 0.7, salt: 0.6 }[biome]) ? bushes : rocks).push({ x, y: h - 0.05, z, s: 0.5 + r() * r() * 1.4, rot: r() * 6.28, tint: 0.8 + r() * 0.4 });
     }
     // plants outside the area the shadow map ever covers are drawn apart, without the shadow pass
     const sunR = new THREE.Vector3(), sunU = new THREE.Vector3();
@@ -596,7 +672,10 @@ export class Environment {
         _e.set(0, it.rot, 0);
         _m.compose(_p.set(it.x, it.y, it.z), _q.setFromEuler(_e), _s.set(it.s, it.s * (0.9 + (it.tint - 0.8) * 0.5), it.s));
         inst.setMatrixAt(i, _m);
-        inst.setColorAt(i, _c.setScalar(it.tint));
+        // in the autumn woods no two trees have turned the same colour
+        if (biome === 'forest' && sways) _c.setRGB(it.tint * 1.08, it.tint * (0.62 + ((it.rot * 7) % 1) * 0.62), it.tint * 0.8);
+        else _c.setScalar(it.tint);
+        inst.setColorAt(i, _c);
       });
       inst.castShadow = shadow;
       inst.receiveShadow = true;
@@ -605,7 +684,39 @@ export class Environment {
     // a model can only be built once; realms that use one model for both lists merge them
     if (leaf === pine) pines.push(...leaves.splice(0));
     // rigid things do not bend in the wind
-    const bends = (m: Model) => m !== cactus && m !== dead && m !== crystal && m !== shroom;
+    const bends = (m: Model) => m !== cactus && m !== dead && m !== crystal && m !== shroom && m !== pillar;
+    if (biome === 'salt') {
+      // out on the lake: plates of crust, heaps left by the salt cutters, and flamingos wading
+      const floe = new Model()
+        .cyl(1.5, 1.7, 0.3, 6, 0xfff6f2, { p: [0, 0, 0], shade: 0.1 })
+        .cyl(0.8, 0.95, 0.26, 5, 0xffeeea, { p: [2.1, -0.02, 0.9], r: [0, 0.5, 0], shade: 0.1 })
+        .cyl(0.55, 0.7, 0.24, 5, 0xfff6f2, { p: [-1.5, -0.03, 1.6], shade: 0.1 });
+      const heap = new Model()
+        .cone(1.5, 1.7, 7, 0xffffff, { p: [0, 0.7, 0], shade: 0.25 })
+        .cone(1.0, 1.1, 6, 0xf6e8e4, { p: [1.7, 0.4, 0.6], shade: 0.25 })
+        .cyl(2.6, 2.8, 0.24, 8, 0xf4e6e0, { p: [0.5, 0, 0.2], shade: 0.1 });
+      const bird = new Model()
+        .cyl(0.035, 0.035, 1.1, 3, 0xd8586e, { p: [0.08, 0.5, 0] })
+        .cyl(0.035, 0.035, 1.1, 3, 0xd8586e, { p: [-0.1, 0.5, 0.06] })
+        .ball(0.36, 0xff8fa0, { p: [0, 1.2, 0], s: [0.75, 0.75, 1.25] }, 0)
+        .cyl(0.05, 0.08, 0.75, 4, 0xffa0ae, { p: [0, 1.6, 0.42], r: [0.25, 0, 0] })
+        .ball(0.13, 0xffa0ae, { p: [0, 2.0, 0.56] }, 0)
+        .cone(0.07, 0.28, 4, 0x2a2226, { p: [0, 1.92, 0.74], r: [2.2, 0, 0] });
+      const floes: Item[] = [], heaps: Item[] = [], birds: Item[] = [], spires: Item[] = [];
+      const wet = (x: number, z: number) => map.terrain(x, z) < -1.2 && map.tDP > 13;
+      for (let k = 0; k < 150; k++) {
+        const cx = (r() * 2 - 1) * 118, cz = (r() * 2 - 1) * 118, kind = r();
+        const [list, n, spread, s0] = kind < 0.5 ? [floes, 4, 9, 0.6] as const : kind < 0.66 ? [heaps, 3, 9, 0.7] as const : kind < 0.86 ? [birds, 7, 5, 0.9] as const : [spires, 3, 6, 0.8] as const;
+        for (let i = 0; i < n; i++) {
+          const x = cx + (r() * 2 - 1) * spread, z = cz + (r() * 2 - 1) * spread;
+          if (wet(x, z)) list.push({ x, y: WATER_Y + 0.02, z, s: s0 + r() * 0.7, rot: r() * 6.28, tint: 0.92 + r() * 0.14 });
+        }
+      }
+      put(floe.build(), floes, false, false);
+      place(heap.build(), heaps, false);
+      place(bird.build(), birds, false);
+      pines.push(...spires);
+    }
     place(pine.build(0.35, 1.2), pines, bends(pine));
     if (leaf !== pine) place(leaf.build(0.35, 1.2), leaves, bends(leaf));
     place(bush.build(0.4, 0.5), bushes, true);
@@ -843,6 +954,21 @@ export class Environment {
           m.cone(r * 0.98, h, 8, pal.roof, { p: [x, y + 0.2 + r * 0.7 + h / 2, z] });
           return y + 0.2 + r * 0.7 + h;
         }
+        case 'forest': { // broad timber roof in two tiers with deep eaves
+          const h = r * 0.85 * hs;
+          m.cyl(r * 1.15, r * 1.15, 0.24, 4, WOOD_D, { p: [x, y + 0.12, z], r: [0, PI / 4, 0], shade: 0 });
+          m.cyl(r * 0.7, r * 1.55, h, 4, pal.roof, { p: [x, y + 0.2 + h / 2, z], r: [0, PI / 4, 0] });
+          m.cone(r * 0.95, h, 4, pal.roof, { p: [x, y + 0.1 + h * 1.5, z], r: [0, PI / 4, 0], glow: 1.2 });
+          m.box(r * 0.16, r * 0.4, r * 0.16, GOLD, { p: [x, y + h * 2.05, z], shade: 0 });
+          return y + h * 2.05 + r * 0.15;
+        }
+        case 'salt': { // turquoise-tiled drum and low cap, tipped with a salt crystal
+          m.cyl(r * 1.04, r * 1.04, r * 0.4, 10, pal.roof, { p: [x, y + r * 0.2, z], shade: 0.1 });
+          m.cyl(r * 1.1, r * 1.1, 0.14, 10, 0xffffff, { p: [x, y + r * 0.42, z], shade: 0 });
+          m.cyl(r * 0.4, r * 0.98, r * 0.55 * hs, 10, pal.roof, { p: [x, y + r * (0.45 + 0.27 * hs), z], glow: 1.15 });
+          m.gem(r * 0.36, 0xffe6ee, { p: [x, y + r * (0.45 + 0.55 * hs) + r * 0.4, z], s: [1, 1.8, 1], glow: 1.3, shade: 0 });
+          return y + r * (0.45 + 0.55 * hs) + r * 0.95;
+        }
         case 'cave': { // squat iron cap, banded in gold, under a forge-fire gem
           const h = r * 0.9 * hs;
           m.cyl(r * 1.12, r * 1.12, 0.3, 4, GOLD, { p: [x, y + 0.15, z], r: [0, PI / 4, 0], shade: 0 });
@@ -867,7 +993,8 @@ export class Environment {
       m.box(len, 4.8, 1.3, STONE, { p: [x, 2.4, z], r: [0, rot, 0] });
       m.box(len, 0.35, 1.7, STONE_D, { p: [x, 4.9, z], r: [0, rot, 0], shade: 0 });
       if (biome === 'mountain') m.box(len, 0.14, 1.5, 0xf4f8ff, { p: [x, 5.12, z], r: [0, rot, 0], shade: 0 });
-      if (biome === 'jungle') for (let v = -1; v <= 1; v++) m.box(0.5, 1.6 + (v & 1) * 1.1, 0.12, 0x3f8a2f, { p: [x + Math.cos(rot) * v * len * 0.3 + Math.sin(rot) * 0.72, 4.0 - (v & 1) * 0.5, z - Math.sin(rot) * v * len * 0.3 + Math.cos(rot) * 0.72], r: [0, rot, 0], shade: 0.2 });
+      if (biome === 'salt') m.box(len, 0.7, 1.36, pal.roof, { p: [x, 3.7, z], r: [0, rot, 0], shade: 0 });
+      if (biome === 'jungle' || biome === 'forest') for (let v = -1; v <= 1; v++) m.box(0.5, 1.6 + (v & 1) * 1.1, 0.12, biome === 'forest' ? 0xb23a1c : 0x3f8a2f, { p: [x + Math.cos(rot) * v * len * 0.3 + Math.sin(rot) * 0.72, 4.0 - (v & 1) * 0.5, z - Math.sin(rot) * v * len * 0.3 + Math.cos(rot) * 0.72], r: [0, rot, 0], shade: 0.2 });
       const n = Math.floor(len / 1.5);
       for (let k = 0; k < n; k++) {
         const o = (k - (n - 1) / 2) * 1.5;
@@ -951,6 +1078,19 @@ export class Environment {
       m.cyl(3.4, 3.4, 0.2, 4, 0xf6f2e8, { p: [0, 8.2, -1.4], r: [0, PI / 4, 0], shade: 0 });
       for (let k = -2; k <= 2; k++) m.box(0.92, 0.12, 2.0, k & 1 ? 0xf6f2e8 : pal.roof, { p: [k * 0.92, 6.2, W + 3.0], r: [0.35, 0, 0], shade: 0.3 });
       for (const sx of [-1, 1]) m.cyl(0.2, 0.26, 1.7, 6, IRON, { p: [sx * 3.2, 5.6, W + 1.2], r: [PI / 2 - 0.15, 0, 0] });
+    } else if (biome === 'forest') {
+      // timber fighting gallery round the keep, propped on beams, and red ivy
+      m.box(7.9, 1.7, 7.9, WOOD, { p: [0, 9.3, -1.4] }).box(8.2, 0.18, 8.2, WOOD_D, { p: [0, 8.4, -1.4], shade: 0 });
+      for (let k = -1; k <= 1; k++) for (const s of [-1, 1]) m.box(0.3, 1.5, 0.3, WOOD_D, { p: [k * 2.6, 7.7, s * 3.6 - 1.4], r: [s * 0.5, 0, 0] }).box(0.3, 1.5, 0.3, WOOD_D, { p: [s * 3.6, 7.7, k * 2.6 - 1.4], r: [0, 0, -s * 0.5] }).box(0.7, 0.5, 0.1, 0x15100c, { p: [k * 2.2, 9.5, s * 3.96 - 1.4], shade: 0 });
+      for (const sx of [-1, 1]) m.box(0.8, 4.6, 0.14, 0xb23a1c, { p: [sx * 2.4, 5.0, 1.98], shade: 0.2 });
+    } else if (biome === 'salt') {
+      // turquoise tile bands on the keep, and salt grown up around the walls
+      for (const yy of [4.9, 9.6]) m.box(6.76, 0.8, 6.76, pal.roof, { p: [0, yy, -1.4], shade: 0 });
+      for (let k = 0; k < 14; k++) {
+        const a = 0.75 + (k / 14) * PI * 2, q = 9.9 + (k % 3) * 0.5;
+        if (Math.cos(a) > 0.86) continue; // keep the gate clear
+        m.cone(0.55 + (k % 2) * 0.3, 1.6 + (k % 3) * 0.7, 5, k % 3 ? 0xffffff : 0xffd8e2, { p: [Math.sin(a) * q, 0.7, Math.cos(a) * q], r: [Math.cos(a) * 0.3, 0, -Math.sin(a) * 0.3] });
+      }
     } else if (biome === 'cave') {
       // gold bands round the keep and braziers at its corners
       for (const yy of [4.4, 8.2]) m.cyl(3.4, 3.4, 0.24, 4, GOLD, { p: [0, yy, -1.4], r: [0, PI / 4, 0], shade: 0 });
@@ -1101,7 +1241,7 @@ export class Environment {
 
   private buildMotes() {
     const kind = this.map.def.ambient, r = this.rand;
-    const N = kind === 'snow' ? 1400 : 600;
+    const N = kind === 'snow' ? 1400 : 600, solid = kind === 'snow' || kind === 'leaves';
     const pos = new Float32Array(N * 3), seed = new Float32Array(N);
     for (let i = 0; i < N; i++) {
       pos[i * 3] = (r() - 0.5) * 180;
@@ -1112,10 +1252,10 @@ export class Environment {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
-    const speed = kind === 'snow' ? -3.2 : kind === 'embers' ? 2.6 : 0.35;
+    const speed = kind === 'snow' ? -3.2 : kind === 'leaves' ? -1.5 : kind === 'embers' ? 2.6 : 0.35;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.moteTime, uColor: { value: new THREE.Color(this.pal.mote) }, uSpeed: { value: speed }, uSize: { value: kind === 'snow' ? 150 : 190 }, uBright: { value: kind === 'snow' ? 1.0 : 2.4 } },
-      transparent: true, depthWrite: false, blending: kind === 'snow' ? THREE.NormalBlending : THREE.AdditiveBlending,
+      uniforms: { uTime: this.moteTime, uColor: { value: new THREE.Color(this.pal.mote) }, uSpeed: { value: speed }, uSize: { value: kind === 'snow' ? 150 : kind === 'leaves' ? 260 : 190 }, uBright: { value: solid ? 1.0 : 2.4 } },
+      transparent: true, depthWrite: false, blending: solid ? THREE.NormalBlending : THREE.AdditiveBlending,
       vertexShader: `uniform float uTime, uSpeed, uSize; attribute float aSeed; varying float vA;
         void main(){ vec3 p=position; p.y=mod(p.y+uTime*uSpeed*(0.6+aSeed*0.8), 46.0)+0.5;
           p.x+=sin(uTime*0.6+aSeed*40.)*1.6; p.z+=cos(uTime*0.5+aSeed*23.)*1.6;
@@ -1154,6 +1294,7 @@ export class Environment {
   dispose() {
     disposeTree(this.group);
     this.shoreTex?.dispose();
+    this.saltTex?.dispose();
     this.group.removeFromParent();
   }
 }
@@ -1164,6 +1305,6 @@ function setStone(biome: LevelMap['def']['biome']) {
   [STONE, STONE_D, STONE_L] = ({
     desert: [0xd9b98a, 0xb8946a, 0xead2a6], jungle: [0x9aa08c, 0x767c6a, 0xb6bba6], mountain: [0xa9a9a6, 0x84858a, 0xc4c6c8],
     canyon: [0xc9906a, 0xa06d4c, 0xdcae8a], graveyard: [0x7c7f8c, 0x5c5f6c, 0x9a9dab], sky: [0xd9dde6, 0xb4bac8, 0xf0f2f6], volcano: [0x6a6062, 0x4a4245, 0x857a7c], void: [0xa8a0d0, 0x8078ac, 0xc8c2ea],
-    cave: [0x7e869c, 0x5c6278, 0x9ca4ba], coast: [0xe8e0cc, 0xc4b89c, 0xf6f0e0],
+    cave: [0x7e869c, 0x5c6278, 0x9ca4ba], coast: [0xe8e0cc, 0xc4b89c, 0xf6f0e0], forest: [0x77716a, 0x55504b, 0x938c82], salt: [0xe6e2e0, 0xc2bec2, 0xf4f1ee],
   } as const)[biome] as unknown as [number, number, number];
 }

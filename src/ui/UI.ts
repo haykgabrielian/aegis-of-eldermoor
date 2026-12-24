@@ -1,36 +1,18 @@
 import * as THREE from 'three';
 import type { Game } from '../game/Game';
-import { Tower } from '../game/Towers';
-import { Medal, MEDALS, TRIAL_GAP, TRIAL_TIMES, clockText, medalFor, nextMedal } from '../config/timeTrial';
+import { Tower, WEAR_MAX } from '../game/Towers';
+import { Medal, MEDALS, TRIAL_TIMES, clockText, nextMedal } from '../config/timeTrial';
 import { TOWERS, TOWER_ORDER, TowerId, PRIORITIES, DMG_COLORS, DamageType, TowerLevel } from '../config/towers';
+import { medalTag } from './medal';
 import { ENEMIES, EnemyId } from '../config/enemies';
 import { LEVELS, TOTAL_WAVES } from '../config/levels';
 import { WAVES } from '../config/waves';
-import { renderTowerLevels, renderCitadels, type Icons } from '../render/icons';
-import { ENEMY_ORDER } from '../config/enemies';
+import type { Icons } from '../render/icons';
 import { I } from './svg';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const TYPE_LABEL: Record<DamageType, string> = { physical: 'Physical', explosive: 'Explosive', frost: 'Frost', magic: 'Arcane', poison: 'Poison', lightning: 'Lightning' };
 const ROMAN = ['I', 'II', 'III'];
-
-/** Name and one-line description of each realm's citadel, shown on the About screen. */
-const CITADELS: Record<string, [string, string]> = {
-  desert: ['The Domed Citadel', 'Sandstone walls under teal onion domes, each tipped with a gold spire.'],
-  jungle: ['The Stepped Temple', 'Mossy stone crowned with stepped tiers and gold idols, vines trailing down the walls.'],
-  mountain: ['The Snowbound Keep', 'Grey stone under steep slate spires, with snow on every cap and wall.'],
-  canyon: ['The Adobe Fort', 'Red clay towers with flat tops, timber beams and cloth canopies against the sun.'],
-  graveyard: ['The Gothic Hold', 'Needle spires ringed with pinnacles, heavy buttresses and windows that glow green.'],
-  sky: ['The Sky Palace', 'White cones tipped in gold, with a crystal floating above every tower.'],
-  volcano: ['The Obsidian Fortress', 'Crowns of black horns around burning embers, with lava running down the keep.'],
-  void: ['The Crystal Citadel', 'Great glowing crystals stand where roofs should be, with shards adrift around the keep.'],
-  cave: ['The Deep Hold', 'Squat iron-capped towers banded in gold, each lit by a forge-fire gem.'],
-  coast: ['The Harbour Fort', 'Whitewashed walls with a lighthouse lantern glowing under every red cap.'],
-};
-
-const MEDAL: Record<Medal, string> = { gold: 'Gold', silver: 'Silver', bronze: 'Bronze' };
-/** A medal is always named as well as coloured. */
-const medalTag = (m: Medal, label = MEDAL[m]) => `<span class="medal m-${m}">${I.medal}${label}</span>`;
 
 export class UI {
   private last: Record<string, unknown> = {};
@@ -68,6 +50,7 @@ export class UI {
       img.removeAttribute('data-ic');
     }
     void this.icons.enemies;
+    this.withAtlas(() => {});
   }
 
   // -------------------------------------------------------------- template
@@ -98,17 +81,17 @@ export class UI {
 </section>
 
 <section id="levels" class="screen hidden">
-  <div class="lv-head"><h3>The Lands of Eldermoor</h3><p id="lv-count"></p></div>
+  <div class="ab-bar"><button class="mbtn small" data-act="back-menu" aria-label="Back">${I.back}<span>Back</span></button>
+    <div class="lv-head"><h3>Map of the World</h3><p id="lv-count"></p></div></div>
   <div id="worldmap"></div>
   <div id="lv-info"></div>
-  <button class="mbtn small" data-act="back-menu">${I.back}<span>Back</span></button>
 </section>
 
 <section id="about" class="screen hidden">
-  <div class="ab-head"><h3>About the Realm</h3><p>Every foe, every tower and every land of Eldermoor</p>
+  <div class="ab-head"><h3>About the Realm</h3><p>Every foe, every tower and the Map of the World</p></div>
+  <div class="ab-bar"><button class="mbtn small" data-act="back-menu" aria-label="Back">${I.back}<span>Back</span></button>
     <div class="ab-tabs"><button data-act="about-tab" data-tab="enemies">Enemies</button><button data-act="about-tab" data-tab="towers">Towers</button><button data-act="about-tab" data-tab="realms">Realms</button></div></div>
   <div id="ab-body"></div>
-  <button class="mbtn small" data-act="back-menu">${I.back}<span>Back</span></button>
 </section>
 
 <section id="hud" class="hidden">
@@ -347,20 +330,17 @@ export class UI {
   // ---------------------------------------------------------------- levels
   private mapSel = -1;
 
-  /** World map: every realm is a territory of one continent; winning a realm reclaims it. */
   private keyClick = false;
-  private citadelPics: Record<string, string> | null = null;
+  /** The realm map and About pages are drawn by a file of their own, fetched in idle time after the menu is up. */
+  private atlas: typeof import('./atlas') | null = null;
+
+  private withAtlas(draw: (a: typeof import('./atlas')) => void) {
+    if (this.atlas) return draw(this.atlas);
+    import('./atlas').then((a) => draw((this.atlas = a)), () => this.toast('This page could not load. Check your connection and try again.', 'bad'));
+  }
 
   private renderLevels() {
-    const g = this.game;
-    const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
-    const dim = (n: number) => {
-      // unclaimed land: the realm's own colour, washed out towards pale parchment
-      const r = (n >> 16) & 255, gr = (n >> 8) & 255, b = n & 255, l = (r + gr + b) / 3;
-      const c = (v: number, t: number) => Math.round(t + (v * 0.6 + l * 0.4 - t) * 0.42);
-      return `rgb(${c(r, 216)},${c(gr, 210)},${c(b, 196)})`;
-    };
-    const next = LEVELS.findIndex((l) => !g.progress[l.id]);
+    const next = LEVELS.findIndex((l) => !this.game.progress[l.id]);
     if (this.mapSel < 0) {
       // open on the next territory to reclaim; once all are won, on the one played last
       let last = -1;
@@ -368,264 +348,11 @@ export class UI {
       this.mapSel = next >= 0 ? next : Math.max(0, last);
     }
     const sel = this.mapSel;
-    const won = LEVELS.filter((l) => g.progress[l.id]).length;
-    $('#lv-count').textContent = won === LEVELS.length
-      ? 'Every territory is reclaimed. The land is whole again.'
-      : `${won} of ${LEVELS.length} territories reclaimed. Win a realm to take back its land.`;
-
-    // Territory capitals, in campaign order, on a 1000 x 560 chart.
-    const SEEDS: [number, number][] = [[190, 395], [318, 215], [505, 118], [505, 352], [688, 238], [815, 150], [800, 392], [650, 455], [345, 455]];
-    // the continent is drawn narrower than it was laid out, so every cape stays inside the frame
-    for (const q of SEEDS) q[0] = 486 + (q[0] - 508) * 0.88;
-    // The astral void is not part of the continent: a lone isle adrift off the south-east coast.
-    const ISLE: [number, number] = [900, 474];
-    // Coastline: a wobbly ellipse.
-    let cells: [number, number][][] = [];
-    const coast: [number, number][] = [];
-    // Lobed outline (capes and bays); every point is later pushed through warp() for a hand-drawn edge.
-    for (let k = 0; k < 220; k++) {
-      const a = (k / 220) * Math.PI * 2;
-      const w = 1 + 0.1 * Math.sin(a * 2 + 0.5) + 0.09 * Math.sin(a * 3 + 1.4) + 0.07 * Math.sin(a * 5 + 2.2) + 0.05 * Math.sin(a * 8 + 0.3) + 0.03 * Math.sin(a * 14 + 1) + 0.018 * Math.sin(a * 27);
-      coast.push([486 + Math.cos(a) * 378 * w, 276 + Math.sin(a) * 215 * w]);
-    }
-    // One smooth displacement field for the whole chart, so shared borders stay shared.
-    const warp = (q: [number, number]): [number, number] => [
-      q[0] + 11 * Math.sin(q[1] * 0.043 + 1.3) + 5 * Math.sin(q[1] * 0.11 + q[0] * 0.03) + 2.2 * Math.sin(q[1] * 0.31 + 2),
-      q[1] + 10 * Math.sin(q[0] * 0.037 + 0.4) + 5 * Math.sin(q[0] * 0.1 - q[1] * 0.04) + 2.2 * Math.sin(q[0] * 0.29),
-    ];
-    const rough = (poly: [number, number][]) => {
-      const out: [number, number][] = [];
-      for (let k = 0; k < poly.length; k++) {
-        const a = poly[k], b = poly[(k + 1) % poly.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 7));
-        for (let t = 0; t < n; t++) out.push(warp([a[0] + ((b[0] - a[0]) * t) / n, a[1] + ((b[1] - a[1]) * t) / n]));
-      }
-      return out;
-    };
-    // Each territory is the part of the land closest to its capital (clip the coast by bisector half-planes).
-    cells = SEEDS.map((sd, i) => {
-      let poly = coast;
-      SEEDS.forEach((o, j) => {
-        if (j === i || poly.length < 3) return;
-        const nx = o[0] - sd[0], nz = o[1] - sd[1], mx = (o[0] + sd[0]) / 2, mz = (o[1] + sd[1]) / 2;
-        const side = (q: [number, number]) => (q[0] - mx) * nx + (q[1] - mz) * nz;
-        const out: [number, number][] = [];
-        for (let k = 0; k < poly.length; k++) {
-          const a = poly[k], b = poly[(k + 1) % poly.length], da = side(a), db = side(b);
-          if (da <= 0) out.push(a);
-          if ((da < 0 && db > 0) || (da > 0 && db < 0)) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
-        }
-        poly = out;
-      });
-      return rough(poly);
-    });
-    const shore = rough(coast);
-    const isle: [number, number][] = [];
-    for (let k = 0; k < 28; k++) { const a = (k / 28) * Math.PI * 2, w = 1 + 0.12 * Math.sin(a * 3 + 1) + 0.08 * Math.sin(a * 5); isle.push([ISLE[0] + Math.cos(a) * 54 * w, ISLE[1] + Math.sin(a) * 46 * w]); }
-    // a few uninhabited islets for a less tidy coast
-    const islets = ([[92, 250, 20], [140, 500, 15], [330, 500, 12], [640, 520, 17], [690, 40, 13], [955, 250, 14], [250, 60, 16]] as const).map(([ix, iy, ir]) => {
-      const o: [number, number][] = [];
-      for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2, w = 1 + 0.25 * Math.sin(a * 2 + ix) + 0.15 * Math.sin(a * 3 + iy); o.push([ix + Math.cos(a) * ir * w * 1.3, iy + Math.sin(a) * ir * w * 0.8]); }
-      return `<polygon class="islet" points="${o.map((q) => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ')}"/>`;
-    }).join('');
-    if (LEVELS.length > SEEDS.length) { cells.push(isle); SEEDS.push(ISLE); }
-    const pts = (p: [number, number][]) => p.map((q) => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ');
-    // Scenery glyphs in each realm's own art style, two kinds per biome, scattered over its territory.
-    const glyph = (l: (typeof LEVELS)[number], kind: number): string => {
-      const p = l.palette, c = hex;
-      switch (l.biome) {
-        case 'desert': return kind
-          ? `<path d="M0 8 Q2 -2 -1 -10" fill="none" stroke="${c(p.trunk)}" stroke-width="2.4"/><path d="M-1 -10 q-9 -3 -12 4 M-1 -10 q9 -4 12 3 M-1 -10 q-6 -9 -11 -6 M-1 -10 q6 -9 11 -6" fill="none" stroke="${c(p.pine)}" stroke-width="2.6" stroke-linecap="round"/>`
-          : `<path d="M-22 7 Q-9 -11 3 2 Q12 -8 23 7Z" fill="${c(p.grassB)}"/><path d="M-22 7 Q-9 -11 3 2" fill="none" stroke="${c(p.rock)}" stroke-width="1.8"/>`;
-        case 'jungle': return kind
-          ? `<path d="M0 9 Q2 0 0 -8" fill="none" stroke="${c(p.trunk)}" stroke-width="2.4"/><path d="M0 -8 q-9 -2 -11 5 M0 -8 q9 -3 11 4 M0 -8 q-5 -8 -10 -5 M0 -8 q5 -8 10 -5" fill="none" stroke="${c(p.leafB)}" stroke-width="2.6" stroke-linecap="round"/>`
-          : `<rect x="-1.6" y="1" width="3.2" height="9" fill="${c(p.trunk)}"/><circle cx="-5" cy="-1" r="8" fill="${c(p.pine)}"/><circle cx="5" cy="0" r="7" fill="${c(p.leafA)}"/><circle cx="0" cy="-7" r="7.5" fill="${c(p.leafB)}"/>`;
-        case 'mountain': return kind
-          ? `<rect x="-1.2" y="5" width="2.4" height="5" fill="${c(p.trunk)}"/><path d="M-7 6 L0 -5 L7 6Z M-5.500 0 L0 -10 L5.500 0Z" fill="${c(p.pine)}"/>`
-          : `<path d="M-24 13 L-2 -22 L24 13Z" fill="${c(p.rock)}"/><path d="M-2 -22 L24 13 L6 13 L1 -4Z" fill="#000" opacity=".22"/><path d="M-9.500 -10 L-2 -22 L6.500 -9.500 L2 -6 L-2 -11 L-6 -6.500Z" fill="#fff"/>`;
-        case 'canyon': return kind
-          ? `<path d="M0 9 V-9 M0 1 h-6 v-6 M0 -2 h6 v-5" fill="none" stroke="${c(p.pine)}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`
-          : `<path d="M-20 10 L-15 -9 L14 -9 L20 10Z" fill="${c(p.rock)}"/><path d="M-15 -9 L14 -9 L15.500 -4 L-16.500 -4Z" fill="${c(p.sand)}"/><path d="M-18 3 H18" stroke="#000" stroke-opacity=".2" stroke-width="2"/>`;
-        case 'graveyard': return kind
-          ? `<path d="M0 10 V-6 M0 -1 l-7 -7 M0 -4 l6 -7 M-4 -5 l-4 0 M3.500 -8 l4 -1" fill="none" stroke="${c(p.trunk)}" stroke-width="2.2" stroke-linecap="round"/>`
-          : `<path d="M-6.500 10 L-6.500 -4 Q0 -13 6.500 -4 L6.500 10Z" fill="${c(p.rock)}"/><path d="M0 -5 V4 M-3.500 -1.500 H3.500" stroke="#fff" stroke-opacity=".75" stroke-width="1.7"/><ellipse cx="0" cy="10.500" rx="10" ry="2.200" fill="#000" opacity=".2"/>`;
-        case 'sky': return kind
-          ? `<rect x="-1.4" y="2" width="2.800" height="8" fill="${c(p.trunk)}"/><circle cx="-4.500" cy="-1" r="7" fill="${c(p.leafA)}"/><circle cx="4.500" cy="-2" r="7" fill="${c(p.leafB)}"/>`
-          : `<circle cx="-10" cy="3" r="8" fill="#fff"/><circle cx="1" cy="-3" r="11" fill="#fff"/><circle cx="12" cy="3" r="8" fill="#fff"/><rect x="-10" y="3" width="22" height="8" rx="4" fill="#fff"/>`;
-        case 'volcano': return kind
-          ? `<path d="M-9 7 L-5 -4 L3 -6 L9 7Z" fill="${c(p.rock)}"/><circle cx="2" cy="1" r="1.800" fill="#ff8a2a"/>`
-          : `<path d="M-24 13 L-7 -15 L7 -15 L24 13Z" fill="${c(p.rock)}"/><path d="M-7 -15 L7 -15 L4 -9 L7 0 L2 6 L3 13 L-2 13 L-1 4 L-5 -3 L-3 -9Z" fill="#ff6a1a"/><path d="M-5 -19 q5 -7 2 -12 M3 -19 q5 -6 1 -11" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2" stroke-linecap="round"/>`;
-        case 'cave': return kind
-          ? `<rect x="-1.3" y="0" width="2.6" height="9" fill="#d8d2c0"/><ellipse cx="0" cy="-1" rx="9" ry="5" fill="${c(p.leafA)}"/><circle cx="-3" cy="-2" r="1.3" fill="#fff" opacity=".7"/>`
-          : `<path d="M-22 12 L-15 -8 L-3 -16 L12 -10 L22 12Z" fill="${c(p.rock)}"/><path d="M-8 12 V0 Q0 -10 8 0 V12Z" fill="#0a0c14"/><path d="M-2 12 L0 3 L3 12Z" fill="${c(p.leafA)}"/>`;
-        case 'coast': return kind
-          ? `<path d="M0 8 Q2 -2 -1 -10" fill="none" stroke="${c(p.trunk)}" stroke-width="2.4"/><path d="M-1 -10 q-9 -3 -12 4 M-1 -10 q9 -4 12 3 M-1 -10 q-6 -9 -11 -6 M-1 -10 q6 -9 11 -6" fill="none" stroke="${c(p.pine)}" stroke-width="2.6" stroke-linecap="round"/>`
-          : `<path d="M-13 3 H13 L9 10 H-9Z" fill="#6a4426"/><path d="M0 3 V-16" stroke="#4a2e18" stroke-width="1.8"/><path d="M1.500 -15 L11 -1 H1.500Z" fill="#fff"/><path d="M-1.500 -12 L-9 -1 H-1.500Z" fill="#f0e6d0"/><path d="M0 -16 h6 l-2 2 l2 2 h-6Z" fill="#1c1c22"/>`;
-        default: return kind
-          ? `<path d="M-5 9 L-7 -3 L-2 -13 L3 -4 L2 9Z" fill="${c(p.leafB)}"/><path d="M2 9 L3 -1 L8 -7 L10 2 L8 9Z" fill="${c(p.leafA)}"/>`
-          : `<path d="M0 -11 L3 -3 L11 0 L3 3 L0 11 L-3 3 L-11 0 L-3 -3Z" fill="#fff"/><circle r="3" fill="${c(p.leafA)}"/>`;
-      }
-    };
-    const inside = (poly: [number, number][], x: number, y: number) => {
-      let c = false;
-      for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) {
-        const [xa, ya] = poly[a], [xb, yb] = poly[b];
-        if ((ya > y) !== (yb > y) && x < ((xb - xa) * (y - ya)) / (yb - ya) + xa) c = !c;
-      }
-      return c;
-    };
-    const scenery = (l: (typeof LEVELS)[number], i: number) => {
-      const poly = cells[i], [sx, sy] = SEEDS[i];
-      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-      for (const q of poly) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
-      let sd = 99 + i * 131; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-      const put: [number, number, number][] = [];
-      for (let t = 0; t < 260 && put.length < 15; t++) {
-        const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0), small = x1 - x0 < 160, kind = rnd() < (l.biome === 'mountain' ? 0.8 : 0.45) ? 0 : 1, m = (kind ? 13 : 24) * (small ? 0.45 : 1);
-        // keep clear of borders, of the capital's label and of each other
-        if (!inside(poly, x, y) || !inside(poly, x - m, y) || !inside(poly, x + m, y) || !inside(poly, x, y - m) || !inside(poly, x, y + m * 0.7)) continue;
-        if (Math.abs(x - sx) < (small ? 30 : 78) && y - sy > (small ? -20 : -48) && y - sy < 60) continue;
-        if (put.some((q) => Math.hypot(q[0] - x, (q[1] - y) * 1.3) < (small ? 20 : kind || q[2] ? 30 : 46))) continue;
-        put.push([x, y, kind]);
-      }
-      put.sort((a, b) => a[1] - b[1]);
-      return put.map(([x, y, k]) => `<g transform="translate(${x.toFixed(0)} ${y.toFixed(0)})">${glyph(l, k)}</g>`).join('');
-    };
-    const land: string[] = [], mist: string[] = [], top: string[] = [];
-    LEVELS.forEach((l, i) => {
-      const p = l.palette, own = !!g.progress[l.id], known = own || i === next, [x, y] = SEEDS[i];
-      const fill = own ? hex(p.grassA) : dim(p.grassA);
-      const stars = g.progress[l.id] ?? 0, cls = `${own ? 'own' : ''} ${i === sel ? 'sel' : ''}`;
-      land.push(`<g class="terr ${cls}" data-act="map-pick" data-i="${i}" role="button" tabindex="0" aria-label="${l.name}, ${l.difficulty}${own ? ', reclaimed' : ''}">
-        <polygon class="land" points="${pts(cells[i])}" fill="${fill}"/><polygon class="relief" points="${pts(cells[i])}"/><g class="art">${scenery(l, i)}</g></g>`);
-      // unclaimed land lies under drifting mist
-      if (!own) mist.push(`<clipPath id="wm-c${i}"><polygon points="${pts(cells[i])}"/></clipPath>
-        <g clip-path="url(#wm-c${i})" class="mist ${known ? 'thin' : ''}"><polygon points="${pts(cells[i])}" fill="url(#wm-fog)"/>
-        <ellipse class="drift d1" cx="${x - 40}" cy="${y - 30}" rx="120" ry="46" fill="url(#wm-puff)"/>
-        <ellipse class="drift d2" cx="${x + 50}" cy="${y + 34}" rx="140" ry="52" fill="url(#wm-puff)"/></g>`);
-      top.push(`<g class="terr-top ${cls} ${known ? '' : 'hidden-land'}" data-act="map-pick" data-i="${i}">
-        ${i === next ? `<circle class="pulse" cx="${x}" cy="${y}" r="17"/><circle class="pulse p2" cx="${x}" cy="${y}" r="17"/>` : ''}
-        <circle class="halo" cx="${x}" cy="${y}" r="22" fill="url(#wm-halo)"/>
-        <path class="node" d="M${x} ${y - 13} L${x + 12} ${y} L${x} ${y + 13} L${x - 12} ${y}Z"/>
-        ${own ? `<path class="flag" d="M${x} ${y} V${y - 36} h21 l-6 7 l6 7 h-21"/>` : `<text class="num" x="${x}" y="${y + 4.5}">${known ? i + 1 : '?'}</text>`}
-        <text class="tname" x="${x}" y="${y + 34}">${known ? l.name : 'Uncharted'}</text>${l.cross && own ? `<text class="tcross" x="${x}" y="${y + 66}">+ Crossroads</text>` : ''}
-        <text class="tstars" x="${x}" y="${y + 50}">${own ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : known ? l.difficulty : '· · ·'}</text></g>`);
-    });
-    // the road runs through the continent in campaign order; the isle is reached by sea from the volcano
-    const route = SEEDS.map((q, i) => (i > 8 ? `M${SEEDS[6][0]} ${SEEDS[6][1]} L` : i ? 'L' : 'M') + q[0] + ' ' + q[1]).join(' ');
-    // deterministic scatter for stars and wave marks in the sea
-    let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-    let sea = '';
-    for (let k = 0; k < 46; k++) {
-      const x = rnd() * 1000, y = rnd() * 560, dx = (x - 508) / 470, dy = (y - 272) / 250;
-      if (dx * dx + dy * dy < 1.15) continue;
-      sea += k % 3 ? `<circle class="spark" style="animation-delay:${(rnd() * 4).toFixed(1)}s" cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${(0.8 + rnd() * 1.3).toFixed(1)}"/>`
-        : `<path class="wave" d="M${x.toFixed(0)} ${y.toFixed(0)} q6 -5 12 0 t12 0"/>`;
-    }
-    const cx = 76, cy = 82;
-    const compass = `<g class="compass" transform="translate(${cx} ${cy})"><circle r="40"/><circle r="31" class="thin"/>
-      <g class="rose"><path d="M0 -38 L7 0 L0 38 L-7 0Z"/><path d="M-38 0 L0 -7 L38 0 L0 7Z"/><path class="minor" d="M-20 -20 L4 -4 L20 20 L-4 4Z"/><path class="minor" d="M20 -20 L4 4 L-20 20 L-4 -4Z"/></g>
-      <text y="-45">N</text></g>`;
-    $('#worldmap').innerHTML = `<svg viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid meet">
-      <defs>
-        <radialGradient id="wm-sea" cx="50%" cy="48%" r="70%"><stop offset="0" stop-color="#bfe6f2"/><stop offset="0.6" stop-color="#8fcbe6"/><stop offset="1" stop-color="#5fa4d4"/></radialGradient>
-        <radialGradient id="wm-puff"><stop offset="0" stop-color="#fff" stop-opacity="0.75"/><stop offset="0.6" stop-color="#fff" stop-opacity="0.25"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-        <radialGradient id="wm-halo"><stop offset="0" stop-color="#ffe7a6" stop-opacity="0.55"/><stop offset="1" stop-color="#ffe7a6" stop-opacity="0"/></radialGradient>
-        <linearGradient id="wm-fog" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset="1" stop-color="#e8e4f4" stop-opacity="0.36"/></linearGradient>
-        <linearGradient id="wm-relief" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.16"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.28"/></linearGradient>
-      </defs>
-      <rect class="sea" x="4" y="4" width="992" height="552" rx="18" fill="url(#wm-sea)"/>
-      <rect class="frame" x="12" y="12" width="976" height="536" rx="12"/>
-      ${sea}${compass}
-      ${islets}<polygon points="${pts(shore)}" class="shore s3"/><polygon points="${pts(shore)}" class="shore s2"/><polygon points="${pts(shore)}" class="shore"/><polygon points="${pts(isle)}" class="shore s2"/><polygon points="${pts(isle)}" class="shore"/>
-      ${land.join('')}${mist.join('')}
-      <path class="route-glow" d="${route}"/><path class="route" d="${route}"/>
-      ${top.join('')}
-    </svg>`;
-    // A realm with a crossroads offers both roads here as two plain buttons, each with its own stars.
-    // Crossroads opens once the classic road is won.
-    const l = LEVELS[sel], own = !!g.progress[l.id], st = g.progress[l.id] ?? 0;
-    const starRow = (n: number) => `<div class="stars">${[1, 2, 3].map((k) => `<span class="${k <= n ? 'on' : ''}">${I.star}</span>`).join('')}</div>`;
-    const crossBtn = l.cross
-      ? `<div class="li-road cross"><small>Crossroads · ${1 + l.cross.forks.length} roads</small>${starRow(g.progress[l.id + '+x'] ?? 0)}
-          <button class="mbtn" data-act="level" data-i="${sel}" data-x="1" title="${l.cross.desc}" ${own ? '' : 'disabled'}>${I.flag}<span>${own ? 'Crossroads' : 'Win Classic first'}</span></button></div>`
-      : '';
-    const best = g.trials[l.id], held = medalFor(l.id, best ?? 0), aim = nextMedal(l.id, best ?? 0), [bronze, silver, gold] = TRIAL_TIMES[l.id].map(clockText);
-    const trialBtn = `<div class="li-road trial"><small>Time Challenge</small>
-          <div class="li-best">${best ? `${held ? medalTag(held) : ''}<b>${clockText(best)}</b>` : ''}${aim && !(best && held) ? medalTag(aim.medal, clockText(aim.at)) : ''}</div>
-          <button class="mbtn" data-act="level" data-i="${sel}" data-t="1" title="Endless waves on the classic road, ${TRIAL_GAP} seconds apart. Hold out as long as you can: bronze at ${bronze}, silver at ${silver}, gold at ${gold}." ${own ? '' : 'disabled'}>${I.clock}<span>${own ? (best ? 'Beat Your Time' : 'Endless Waves') : 'Win Classic first'}</span></button></div>`;
-    $('#lv-info').innerHTML = `<div class="li-text"><small>${l.subtitle} · <span class="d-${l.difficulty.toLowerCase()}">${l.difficulty}</span>${own ? ' · Reclaimed' : ''}</small>
-      <h4>${l.name}</h4><p>${l.desc}</p></div>
-      <div class="li-side"><div class="li-road">${l.cross ? '<small>Classic road</small>' : ''}${starRow(st)}
-      <button class="mbtn primary" data-act="level" data-i="${sel}" data-x="0">${I.sword}<span>${own ? 'Defend Again' : 'Reclaim'}</span></button></div>${crossBtn}${trialBtn}</div>`;
+    this.withAtlas((a) => a.renderLevels(this.game, sel));
   }
 
-  // ----------------------------------------------------------------- about
-  private towerLevelPics: Record<TowerId, string[]> | null = null;
-
   private renderAbout(tab: 'enemies' | 'towers' | 'realms') {
-    const g = this.game;
-    document.querySelectorAll('#about .ab-tabs button').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.tab === tab));
-    const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
-    const DT: Record<string, string> = { physical: 'Physical', explosive: 'Explosive', frost: 'Frost', magic: 'Arcane', poison: 'Poison', lightning: 'Lightning' };
-    const bar = (label: string, v: number, max: number, text: string, cls: string) =>
-      `<div class="ab-stat"><span>${label}</span><i><b class="${cls}" style="width:${Math.max(4, Math.min(100, (v / max) * 100)).toFixed(0)}%"></b></i><em>${text}</em></div>`;
-    let html = '';
-    if (tab === 'enemies') {
-      const maxLog = Math.log(Math.max(...ENEMY_ORDER.map((id) => ENEMIES[id].hp)));
-      html = ENEMY_ORDER.map((id) => {
-        const e = ENEMIES[id];
-        const home = LEVELS.find((l) => l.finale?.boss === id);
-        const tag = e.boss ? `<span class="tag boss">${home ? 'Guardian' : 'Boss'}</span>` : '';
-        const res = Object.entries(e.resist)
-          .map(([k, v]) => { const pct = Math.round(((v ?? 1) - 1) * 100); return `<span class="chip ${pct < 0 ? 'good' : 'bad'}">${DT[k]} ${pct > 0 ? '+' : '−'}${Math.abs(pct)}%</span>`; })
-          .join('');
-        return `<article class="ab-card ${e.boss ? 'boss' : ''}">
-          <div class="ab-pic"><img src="${this.icons.enemies[id]}" alt="${e.name}"/>${e.flying ? '<span class="tag">Flying</span>' : ''}${tag}</div>
-          <div class="ab-text">${e.boss ? `<small>${home ? 'Guardian of ' + home.name + ' · final wave' : 'Leads wave 10 in every realm'}</small>` : ''}<h4>${e.name}</h4><p>${e.desc}</p>
-            ${bar('Health', Math.log(e.hp), maxLog, e.hp.toLocaleString(), 'hp')}
-            ${bar('Speed', e.speed, 4.5, e.speed.toFixed(1), 'spd')}
-            ${bar('Armor', e.armor, 0.7, Math.round(e.armor * 100) + '%', 'arm')}
-            <div class="ab-mini"><span>${I.heart}<b>${e.damage}</b> citadel damage</span><span>${I.coin}<b>${e.gold}</b> bounty</span></div>
-            <div class="chips">${e.traits.map((t) => `<span class="chip">${t}</span>`).join('')}</div>
-            ${res ? `<div class="chips dmg"><em>Damage taken</em>${res}</div>` : ''}</div></article>`;
-      }).join('');
-    } else if (tab === 'towers') {
-      // three portraits per tower, rendered the first time this tab opens
-      if (!this.towerLevelPics) this.towerLevelPics = renderTowerLevels();
-      const pics = this.towerLevelPics;
-      html = TOWER_ORDER.map((id) => {
-        const d = TOWERS[id];
-        const rows = d.levels
-          .map((l, i) => `<tr><td><i>${ROMAN[i]}</i></td><td>${I.coin}${l.cost}</td><td>${l.haste ? '+' + Math.round(l.haste * 100) + '%' : l.damage}</td><td>${l.range}</td><td>${this.rate(l)}</td><td class="note">${l.note}</td></tr>`)
-          .join('');
-        return `<article class="ab-card wide" style="--tc:${d.color}">
-          <div class="ab-levels">${pics[id].map((u, i) => `<figure><img src="${u}" alt="${d.name} level ${ROMAN[i]}"/><figcaption>Level ${ROMAN[i]}</figcaption></figure>`).join('')}</div>
-          <div class="ab-text"><h4>${d.name} <small>${d.role}</small></h4><p>${d.desc}</p>
-            <div class="chips">${d.support ? `<span class="chip" style="color:${d.color}">Support</span><span class="chip">Does not attack</span>` : `<span class="chip" style="color:${d.color}">${DT[d.damageType]} damage</span>${d.hitsGround ? '<span class="chip">Hits ground</span>' : ''}${d.hitsAir ? '<span class="chip">Hits air</span>' : '<span class="chip bad">Cannot hit air</span>'}`}<span class="chip">Hotkey ${d.hotkey}</span></div>
-            <table class="ab-table"><thead><tr><th></th><th>Cost</th><th>Damage</th><th>Range</th><th>Attacks</th><th>Upgrade</th></tr></thead><tbody>${rows}</tbody></table></div></article>`;
-      }).join('');
-    } else {
-      if (!this.citadelPics) this.citadelPics = renderCitadels();
-      const pics = this.citadelPics;
-      html = LEVELS.map((l, i) => {
-        const p = l.palette, own = g.progress[l.id] ?? 0, cit = CITADELS[l.biome];
-        return `<article class="ab-card realm">
-          <div class="ab-art" style="background:linear-gradient(180deg,${hex(p.skyTop)} 0%,${hex(p.skyHorizon)} 56%,${hex(p.grassB)} 56%,${hex(p.grassA)} 100%)">
-            <svg viewBox="0 0 200 110" preserveAspectRatio="none"><path d="M0 62 L28 38 L52 58 L84 26 L118 60 L150 34 L176 56 L200 42 L200 62Z" fill="${hex(p.rock)}" opacity=".8"/>
-            <path d="M-5 104 C40 70 70 108 110 84 S170 66 205 80" fill="none" stroke="${hex(p.road)}" stroke-width="7" stroke-linecap="round"/>
-            <path d="M124 110 C116 92 136 84 128 62" fill="none" stroke="${hex(p.water)}" stroke-width="5" opacity=".9"/></svg>
-            <span class="num">${i + 1}</span><span class="diff d-${l.difficulty.toLowerCase()}">${l.difficulty}</span></div>
-          <div class="ab-text"><small>${l.subtitle}</small><h4>${l.name}</h4><p>${l.desc}</p>
-            <div class="ab-mini"><span>${I.coin}<b>${l.startGold}</b> starting gold</span><span>${I.flag}<b>${TOTAL_WAVES}</b> waves</span><span>${I.heart}<b>${l.lives}</b> lives</span></div>
-            <div class="ab-mini"><span>${I.skull}Guardian: <b>${ENEMIES[l.finale?.boss ?? 'boss'].name}</b></span></div>
-            <div class="ab-cit"><img src="${pics[l.id]}" alt="${cit[0]}"/><div><small>Citadel</small><b>${cit[0]}</b><p>${cit[1]}</p></div></div>
-            <div class="stars">${[1, 2, 3].map((n) => `<span class="${n <= own ? 'on' : ''}">${I.star}</span>`).join('')}<em>${own ? 'Reclaimed' : 'Not yet reclaimed'}</em></div></div></article>`;
-      }).join('');
-    }
-    const body = $('#ab-body');
-    body.className = 'ab-' + tab;
-    body.innerHTML = html;
-    body.scrollTop = 0;
+    this.withAtlas((a) => a.renderAbout(this.game, tab, this.icons, (l) => this.rate(l)));
   }
 
   // ------------------------------------------------------------------- hud
@@ -761,7 +488,7 @@ export class UI {
     const t = g.selectedTower, e = g.selectedEnemy;
     if (t) {
       const k = $('#sp-kills');
-      if (k) k.textContent = `${t.kills} kills · ${Math.round(t.dealt).toLocaleString()} damage${t.wear ? ` · battered ${t.wear}/3` : ''}`;
+      if (k) k.textContent = `${t.kills} kills · ${Math.round(t.dealt).toLocaleString()} damage${t.wear ? ` · battered ${t.wear}/${WEAR_MAX}` : ''}`;
       $('#selpanel').classList.toggle('stunned', t.stun > 0);
     } else if (e) {
       const f = $('#sp-ehp'), n = $('#sp-ehpn');

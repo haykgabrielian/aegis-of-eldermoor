@@ -168,6 +168,8 @@ export class LevelMap {
   }
 
   private macro(x: number, z: number, dR: number): number {
+    // the gorge realm: high banks that keep rising away from the water
+    if (this.def.biome === 'forest') return 4.4 + 3.2 * this.noise.fbm(x * 0.018, z * 0.018, 3) + 2.4 * smoothstep(18, 55, dR);
     const m = 1.2 + 5.6 * this.noise.fbm(x * 0.018, z * 0.018, 3);
     return lerp(0.6, m, smoothstep(5, 22, dR));
   }
@@ -227,6 +229,8 @@ export class LevelMap {
     else if (biome === 'jungle') h += (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 2.2;
     else if (biome === 'graveyard') h = h * 0.6 + 0.5 + (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.2;
     else if (biome === 'volcano') h += (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.7 + ridge * ridge * ridge * 4.5 * smoothstep(9, 24, dP) * smoothstep(7, 20, dR);
+    // woods on both banks of a river gorge with sheer sides
+    else if (biome === 'forest') h = lerp(-0.6, h + (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.8, smoothstep(5.5, 10.5, dR));
     // gorge: flat floor around the road, stepped walls up to a mesa
     else if (biome === 'canyon') h = h * 0.35 + 0.8 + (7 * smoothstep(13.5, 18, dP) + 5 * smoothstep(22, 26, dP) + ridge * 2.2 * smoothstep(18, 30, dP)) * smoothstep(7, 14, dR) + (nz.n2(x * 0.3, z * 0.3) - 0.5) * 0.4;
     // floating isles: land only near the road and on scattered islets, void elsewhere
@@ -236,10 +240,11 @@ export class LevelMap {
       h = lerp(-7, h, land);
     }
     // islands in an open sea: land hugs the road, swelling into isles and thinning to sand spits
-    else if (biome === 'coast') {
-      h = h * 0.4 + 1.3 + (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.2;
-      const w = 9 + 15 * smoothstep(0.38, 0.6, nz.fbm(x * 0.022 + 11, z * 0.022 + 5, 2));
-      const land = Math.max(1 - smoothstep(w, w + 7, dP + (nz.n2(x * 0.12, z * 0.12) - 0.5) * 6), smoothstep(0.66, 0.72, nz.fbm(x * 0.028 + 40, z * 0.028 + 9, 2)) * smoothstep(30, 40, dP));
+    else if (biome === 'coast' || biome === 'salt') {
+      const salt = biome === 'salt'; // a low, narrow causeway instead of isles
+      h = h * (salt ? 0.22 : 0.4) + 1.3 + (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * (salt ? 0.7 : 1.2);
+      const w = (salt ? 6 : 9) + (salt ? 7 : 15) * smoothstep(0.38, 0.6, nz.fbm(x * 0.022 + 11, z * 0.022 + 5, 2));
+      const land = Math.max(1 - smoothstep(w, w + 7, dP + (nz.n2(x * 0.12, z * 0.12) - 0.5) * 6), smoothstep(salt ? 0.6 : 0.66, salt ? 0.68 : 0.72, nz.fbm(x * (salt ? 0.045 : 0.028) + 40, z * (salt ? 0.045 : 0.028) + 9, 2)) * smoothstep(salt ? 22 : 30, salt ? 30 : 40, dP));
       h = lerp(-3, h, land);
     }
     // crags rising between the switchbacks (stalagmite ridges underground)
@@ -247,8 +252,11 @@ export class LevelMap {
 
     const r = Math.hypot(x, z);
     const peaks = biome === 'mountain' || biome === 'cave';
-    const mt = biome === 'sky' || biome === 'void' || biome === 'coast' ? 0 : smoothstep(peaks ? 70 : 82, peaks ? 112 : 124, r);
+    const mt = biome === 'sky' || biome === 'void' || biome === 'coast' || biome === 'salt' ? 0 : smoothstep(peaks ? 70 : 82, peaks ? 112 : 124, r);
     if (mt > 0) h += mt * mt * ((peaks ? 30 : 18) + (peaks ? 46 : 34) * nz.fbm(x * 0.035 + 7, z * 0.035 + 3, 3)) * smoothstep(4, 30, dR);
+
+    // the salt lake lies in a bowl of low dry hills
+    if (biome === 'salt') { const b = smoothstep(94, 146, r + (nz.fbm(x * 0.03, z * 0.03, 2) - 0.5) * 34) * smoothstep(20, 40, dP); h += b * (6 + b * 26 * nz.fbm(x * 0.035 + 7, z * 0.035 + 3, 3)); }
 
     h = lerp(roadH, h, smoothstep(2.6, 9.5, dP));
 
@@ -374,7 +382,7 @@ export class LevelMap {
     // 3. Sky watch: flyers ignore the road and cross straight from portal to citadel, so make
     //    sure that line has build spots within reach even where the road swings wide of it.
     const lx = c.x - s.x, lz = c.z - s.z, ll = Math.hypot(lx, lz) || 1;
-    for (const t of [0.38, 0.58, 0.78]) {
+    for (const t of this.def.skyWatch ?? [0.38, 0.58, 0.78]) {
       const bx = s.x + lx * t, bz = s.z + lz * t;
       if (this.pads.some((p) => Math.hypot(p.x - bx, p.z - bz) < 8)) continue;
       for (const off of [0, 5, -5, 9, -9]) {
@@ -411,7 +419,7 @@ export class LevelMap {
     // Heights are sampled before pads influence the terrain, then pads flatten it.
     const saved = this.pads.splice(0);
     // on the isles a spot that falls in the sea becomes a sandbank, never a tower under water
-    const dry = this.def.biome === 'coast' ? 1.1 : -99;
+    const dry = this.def.biome === 'coast' || this.def.biome === 'salt' ? 1.1 : -99;
     for (const p of saved) p.y = Math.max(dry, this.terrain(p.x, p.z) + 0.05);
     this.pads.push(...saved);
   }

@@ -27,6 +27,8 @@ export const TRIAL_TIMES: Record<string, [number, number, number]> = {
   volcano: [240, 390, 555],
   cave: [225, 390, 555],
   coast: [195, 330, 435],
+  salt: [210, 360, 540],
+  forest: [195, 330, 435],
   void: [240, 390, 510],
 };
 

@@ -17,18 +17,24 @@ description: Tower defense game design rules for this project - tower roles, ene
 10. **Feedback on every action:** hit, kill, gold gain, leak, build, upgrade and sell each have a sound and a visual.
 
 ## Measured balance (scripted player, not human play)
-The script builds a fixed mix of all six towers on the best-covered spots, puts six anti-air towers near the flight line, and upgrades the cheapest tower first. Results vary a lot between runs, so always run each realm at least three times.
+Play order since 2026-12-25 follows neighbouring provinces on the realm map (user's call: short road lines), ending in Ayrarat. Every realm was then retuned so each is harder than the last. "Edge" is the enemy health at which one scripted player just survives wave 20 (25 battles per realm); toughness = health / edge. Win rate is 20 battles with all health divided by 1.51, to put that weak player in range.
 
-| Realm | Enemy health | Script result (3 runs) |
-|---|---|---|
-| 1 Sunreach | x0.87 | 3 wins, 13-14 lives left |
-| 2 Verdant Coil | x0.80 | 3 wins, 5-11 lives |
-| 3 Stormcrown Pass | x0.91 | 3 wins of 4, 1-12 lives |
-| 4 Redwall Gorge | x0.85 | 2 wins of 3 |
-| 5 Hollowmere | x1.00 | 1 win of 3 |
-| 6 Aetherholm | x0.98 | 1 win of 3 at x0.97 |
-| 7 Ember Wastes | x0.95 | 1 win of 3 at x0.92 |
+| Realm | Enemy health | Edge | Toughness | Win rate |
+|---|---|---|---|---|
+| 1 Paytakaran | x0.87 | 0.71 | 1.23 | 20/20 |
+| 2 Artsakh | x0.70 | 0.54 | 1.31 | 18/20 |
+| 3 Syunik | x0.86 | 0.63 | 1.36 | 19/20 |
+| 4 Persarmenia | x0.735 | 0.53 | 1.39 | 18/20 |
+| 5 Vaspurakan | x0.85 | 0.60 | 1.42 | 16/20 |
+| 6 Taron | x0.93 | 0.64 | 1.45 | 8/20 (at x0.95) |
+| 7 Aghdznik | x0.97 | 0.63 | 1.53 | 9/20 |
+| 8 Tsopk | x0.89 | 0.56 | 1.60 | 7/20 |
+| 9 Bardzr Hayk | x0.93 | 0.55 | 1.69 | 10/20 (at x0.91) |
+| 10 Tayk | x1.05 | 0.61 | 1.72 | 7/20 |
+| 11 Gugark | x0.91 | 0.54 | 1.68 | 10/20 |
+| 12 Ayrarat | x0.94 | 0.52 | 1.79 | 0/20 |
 
+- Crossroads health was scaled by the same ratio as its classic road; it was not measured again. Time Challenge medal times were checked and kept (stands moved by 11% at most).
 - Enemy health is tuned per map, not as a uniform ladder: maps differ in how much road and flight path the build spots cover, so equal numbers do not give equal difficulty.
 - The jungle's flyers move at 62% speed (`flySpeed`), because the straight line from portal to the central citadel is far shorter than on other maps.
 - At enemy health x1.00 on realm 1, no single tower type wins (archer-only falls on wave 20, magic-only on 16, lightning-only on 12, cannon-only on 10). At x0.87 the first realm is forgiving and single-type defences can win.
@@ -37,7 +43,7 @@ The script builds a fixed mix of all six towers on the best-covered spots, puts 
 ## Realm guardians
 
 - Wave 10 is the Dread Warlord in every realm. Wave 20 is led by the realm's own guardian, set by `finale` in `src/config/levels.ts`; `waveFor()` in `src/config/waves.ts` swaps it into the shared final wave. A realm without `finale` keeps the Warlord.
-- A guardian is an `EnemyDef` with `boss: true` and its own ability function in `src/game/Enemies.ts`. Each one must ask a question the realm's normal waves do not: Dune Wyrm (untargetable while burrowed, so cover the end of the road), Elder Treant (vines stun nearby towers, regrows unless poisoned), Frost Giant (slows nearby towers, freezes the highest-damage tower, immune to slow), Rockslide Titan (buries the longest-range tower for 6 s, stone armour), Lich King (raises husks, heals when they die near him), Storm Roc (flying; gales block physical hits; calls wyverns), Infernal Lord (hastens troops near him, eruption stuns towers), Void Herald (rifts spawn troops ahead of it, blinks forward at 66% and 33% health).
+- A guardian is an `EnemyDef` with `boss: true` and its own ability function in `src/game/Enemies.ts`. Each one must ask a question the realm's normal waves do not: Dune Wyrm (untargetable while burrowed, so cover the end of the road), Elder Treant (vines stun nearby towers, regrows unless poisoned), Frost Giant (slows nearby towers, freezes the highest-damage tower, immune to slow), Rockslide Titan (buries the longest-range tower for 6 s, stone armour), Lich King (raises husks, heals when they die near him), Storm Roc (flying; gales block physical hits; calls wyverns), Infernal Lord (hastens troops near him, eruption stuns towers), Void Herald (rifts spawn troops ahead of it, blinks forward at 66% and 33% health), Salt Nhang (a crust lets a tenth of damage through until 40 hits crack it; 26 more each time it grows back, 9 s later: rewards fast towers), Three-Headed Dev (each head halves two damage types; the iron head falls at 2/3 health and the witch head at 1/3, each fall stunning towers within 11: rewards a mix).
 - Summoning guardians are the easiest to make too hard: the Lich King and Void Herald both needed their summons cut after the first comparison run.
 - A guardian should be about as hard as the Warlord it replaces. Check by running wave 20 with the same towers twice, once with `level.finale` cleared, and comparing lives left.
 
@@ -53,7 +59,7 @@ The script builds a fixed mix of all six towers on the best-covered spots, puts 
 
 ## Rules added 2026-12-22 (user's calls)
 - All enemy health is x1.15 on every realm and wave (`HP_ALL` in waves.ts). The user found the game very easy; do not lower it without asking.
-- Raiders batter towers: Marauder (5 throws) and Colossus (7 throws), 4 s apart (user set these numbers), from wave 8 (`RAID_FROM_WAVE`). A raider throws at the nearest tower within 6.5 units while it keeps walking (Marauder a firebrand, Colossus a boulder; src/game/Thrown.ts, one instanced mesh), and the blow lands when the missile does; a slowed or frozen raider cannot swing. Each blow stuns the tower 0.8 s; the third blow on one tower in a wave costs it a level (level I is destroyed). A tower loses at most one level per wave and all wear is mended when the wave clears. Keep it rule-based, never random.
+- Raiders batter towers: Marauder (3 throws) and Colossus (5 throws), 6 s apart (user eased these on 2026-12-24 from 5, 7 and 4 s), from wave 8 (`RAID_FROM_WAVE`). A raider throws at the nearest tower within 6.5 units while it keeps walking (Marauder a firebrand, Colossus a boulder; src/game/Thrown.ts, one instanced mesh), and the blow lands when the missile does; a slowed or frozen raider cannot swing. Each blow stuns the tower 0.8 s; the fourth blow (`WEAR_MAX`) on one tower in a wave costs it a level (level I is destroyed). A tower loses at most one level per wave and all wear is mended when the wave clears. Keep it rule-based, never random.
 - After a classic win the end screen offers that realm's Crossroads first, then Next Realm.
 
 ## Time Challenge (endless since 2026-12-23)

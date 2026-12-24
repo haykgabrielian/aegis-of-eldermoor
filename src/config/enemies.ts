@@ -1,6 +1,6 @@
 import type { DamageType } from './towers';
 
-export type EnemyId = 'goblin' | 'skeleton' | 'orc' | 'knight' | 'troll' | 'dragon' | 'shaman' | 'bearer' | 'bat' | 'boss' | 'wyrm' | 'treant' | 'giant' | 'titan' | 'lich' | 'roc' | 'infernal' | 'herald' | 'golem' | 'kraken';
+export type EnemyId = 'goblin' | 'skeleton' | 'orc' | 'knight' | 'troll' | 'dragon' | 'shaman' | 'bearer' | 'bat' | 'boss' | 'wyrm' | 'treant' | 'giant' | 'titan' | 'lich' | 'roc' | 'infernal' | 'herald' | 'golem' | 'kraken' | 'nhang' | 'dev';
 
 export interface EnemyDef {
   id: EnemyId;
@@ -15,8 +15,9 @@ export interface EnemyDef {
   armor: number;
   resist: Partial<Record<DamageType, number>>;
   flying: boolean;
-  /** Visual scale and hit radius. */
+  /** Size of the model. Looks only: change `height` with it so bars and shots line up. */
   scale: number;
+  /** Hit size for splash and shots. Part of the balance, so it does not follow `scale`. */
   radius: number;
   height: number;
   /** Walk cycle speed (radians per unit travelled). */
@@ -36,61 +37,61 @@ export interface EnemyDef {
   raid?: { every: number; hits: number };
 }
 
-export const ENEMY_ORDER: EnemyId[] = ['goblin', 'skeleton', 'orc', 'knight', 'troll', 'dragon', 'shaman', 'bearer', 'bat', 'boss', 'wyrm', 'treant', 'giant', 'titan', 'lich', 'roc', 'infernal', 'golem', 'kraken', 'herald'];
+export const ENEMY_ORDER: EnemyId[] = ['goblin', 'skeleton', 'orc', 'knight', 'troll', 'dragon', 'shaman', 'bearer', 'bat', 'boss', 'wyrm', 'treant', 'giant', 'titan', 'lich', 'roc', 'infernal', 'golem', 'kraken', 'nhang', 'dev', 'herald'];
 
 export const ENEMIES: Record<EnemyId, EnemyDef> = {
   goblin: {
     id: 'goblin', name: 'Scavenger', desc: 'Quick, wiry dune runners. Fragile alone, dangerous in swarms.',
     hp: 42, speed: 4.3, gold: 6, damage: 1, armor: 0, resist: {}, flying: false,
-    scale: 0.62, radius: 0.5, height: 1.25, stride: 5.2, chill: 1, regen: 0,
+    scale: 0.95, radius: 0.5, height: 1.9, stride: 3.4, chill: 1, regen: 0,
     traits: ['Fast', 'Weak'], cap: 90,
   },
   skeleton: {
     id: 'skeleton', name: 'Husk', desc: 'Sun-bleached bones that still walk. Bolts slip through, poison finds nothing to rot.',
     hp: 90, speed: 3.0, gold: 9, damage: 1, armor: 0, resist: { poison: 0.25, physical: 0.75, explosive: 1.5, magic: 1.2 }, flying: false,
-    scale: 0.92, radius: 0.55, height: 1.8, stride: 3.6, chill: 1, regen: 0,
+    scale: 1.25, radius: 0.55, height: 2.45, stride: 2.65, chill: 1, regen: 0,
     traits: ['Resists poison', 'Weak to explosives'], cap: 70,
   },
   orc: {
     id: 'orc', name: 'Marauder', desc: 'Sun-hardened raider. Slow but soaks up punishment, and from wave 8 it swings at the nearest tower unless it is chilled.',
     hp: 240, speed: 2.1, gold: 16, damage: 2, armor: 0.15, resist: { poison: 1.2 }, flying: false,
-    scale: 1.08, radius: 0.75, height: 2.1, stride: 2.9, chill: 1, regen: 0,
-    traits: ['Tough', 'Weak to poison', 'Strikes towers'], cap: 60, raid: { every: 4, hits: 5 },
+    scale: 1.45, radius: 0.75, height: 2.8, stride: 2.15, chill: 1, regen: 0,
+    traits: ['Tough', 'Weak to poison', 'Strikes towers'], cap: 60, raid: { every: 6, hits: 3 },
   },
   knight: {
     id: 'knight', name: 'Ironclad', desc: 'Plate armor turns aside bolts and shrapnel. Vulnerable to arcane and lightning.',
     hp: 330, speed: 2.25, gold: 24, damage: 2, armor: 0.6, resist: { lightning: 1.6, magic: 1.2, poison: 0.8 }, flying: false,
-    scale: 1.02, radius: 0.7, height: 2.1, stride: 3.1, chill: 1, regen: 0,
+    scale: 1.38, radius: 0.7, height: 2.85, stride: 2.3, chill: 1, regen: 0,
     traits: ['Heavy armor', 'Weak to lightning'], cap: 50,
   },
   troll: {
     id: 'troll', name: 'Colossus', desc: 'A lumbering sandstone giant that knits itself back together unless poisoned.',
     hp: 1150, speed: 1.85, gold: 48, damage: 4, armor: 0.1, resist: { poison: 1.5, frost: 0.7 }, flying: false,
-    scale: 1.75, radius: 1.2, height: 3.5, stride: 1.7, chill: 0.6, regen: 0.012,
-    traits: ['Regenerates', 'Weak to poison', 'Resists chill', 'Smashes towers'], cap: 28, raid: { every: 4, hits: 7 },
+    scale: 1.9, radius: 1.2, height: 3.8, stride: 1.55, chill: 0.6, regen: 0.012,
+    traits: ['Regenerates', 'Weak to poison', 'Resists chill', 'Smashes towers'], cap: 28, raid: { every: 6, hits: 5 },
   },
   dragon: {
     id: 'dragon', name: 'Sand Wyvern', desc: 'Ignores the road and soars straight for the citadel. Cannons and poison cannot reach it.',
     hp: 390, speed: 2.8, gold: 55, damage: 1, armor: 0.1, resist: { frost: 1.6, magic: 0.85 }, flying: true,
-    scale: 1.25, radius: 1.5, height: 1.6, stride: 2.3, chill: 1, regen: 0,
+    scale: 1.5, radius: 1.5, height: 1.6, stride: 2.3, chill: 1, regen: 0,
     traits: ['Flying', 'Weak to frost'], cap: 28,
   },
   shaman: {
     id: 'shaman', name: 'Shaman', desc: 'A masked healer who walks in the middle of the pack. Every few seconds it mends everything around it. Kill it first.',
     hp: 80, speed: 2.0, gold: 16, damage: 1, armor: 0, resist: { magic: 0.8, physical: 1.15 }, flying: false,
-    scale: 1.0, radius: 0.7, height: 2.2, stride: 2.2, chill: 1, regen: 0, heal: 0.07,
+    scale: 1.32, radius: 0.7, height: 2.9, stride: 1.65, chill: 1, regen: 0, heal: 0.07,
     traits: ['Heals allies', 'Fragile', 'Resists arcane'], cap: 20,
   },
   bearer: {
     id: 'bearer', name: 'Shield Bearer', desc: 'Carries a ward-shield that covers the troops around it: while it lives they take a third less damage. Armored, but lightning finds the gaps.',
     hp: 170, speed: 1.7, gold: 20, damage: 1, armor: 0.35, resist: { lightning: 1.35, magic: 1.15, poison: 0.8 }, flying: false,
-    scale: 1.2, radius: 0.85, height: 2.5, stride: 2.0, chill: 0.9, regen: 0, guard: 0.35,
+    scale: 1.5, radius: 0.85, height: 3.1, stride: 1.6, chill: 0.9, regen: 0, guard: 0.35,
     traits: ['Shields allies', 'Armored', 'Weak to lightning'], cap: 20,
   },
   bat: {
     id: 'bat', name: 'Bat Swarm', desc: 'Dozens of small, fast flyers that head straight for the citadel together. One arrow at a time will not stop them; chains and frost will.',
     hp: 24, speed: 4.2, gold: 3, damage: 1, armor: 0, resist: { lightning: 1.3, frost: 1.2 }, flying: true,
-    scale: 0.55, radius: 0.5, height: 1.0, stride: 1, chill: 1, regen: 0,
+    scale: 0.8, radius: 0.5, height: 1.0, stride: 1, chill: 1, regen: 0,
     traits: ['Flying', 'Swarm', 'Fast', 'Weak to lightning'], cap: 70,
   },
   boss: {
@@ -125,7 +126,7 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     traits: ['Buries towers', 'Stone hide', 'Weak to arcane', 'Immune to freeze'], cap: 2, boss: true,
   },
   lich: {
-    id: 'lich', name: 'Lich King', desc: 'The crowned dead of Hollowmere. He keeps raising husks from the graves beside the road and drinks strength from every one that falls near him.',
+    id: 'lich', name: 'Lich King', desc: 'The crowned dead of Tsopk. He keeps raising husks from the graves beside the road and drinks strength from every one that falls near him.',
     hp: 2600, speed: 1.35, gold: 450, damage: 6, armor: 0.1, resist: { poison: 0.4, physical: 0.8, explosive: 1.3, magic: 1.15 }, flying: false,
     scale: 2.3, radius: 1.7, height: 5.6, stride: 1.2, chill: 0.3, regen: 0,
     traits: ['Raises husks', 'Feeds on the fallen', 'Resists poison', 'Immune to freeze'], cap: 2, boss: true,
@@ -154,10 +155,22 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     scale: 2.7, radius: 2.0, height: 6.2, stride: 1.2, chill: 0.3, regen: 0,
     traits: ['Crystal shell', 'Charges when cracked', 'Weak to explosives', 'Immune to freeze'], cap: 2, boss: true,
   },
+  nhang: {
+    id: 'nhang', name: 'Salt Nhang', desc: 'A river monster of the old tales, grown huge in the salt lake. A crust of salt stops almost every blow until enough hits crack it, and soon it grows back.',
+    hp: 3050, speed: 1.3, gold: 450, damage: 6, armor: 0.15, resist: { lightning: 1.2, frost: 0.85 }, flying: false,
+    scale: 2.4, radius: 2.0, height: 5.4, stride: 1.3, chill: 0.3, regen: 0,
+    traits: ['Salt crust', 'Crust grows back', 'Weak to fast towers', 'Immune to freeze'], cap: 2, boss: true,
+  },
+  dev: {
+    id: 'dev', name: 'Three-Headed Dev', desc: 'The giant of Armenian folk tales. The iron head shrugs off arrows and shells, the witch head magic and lightning, the horned head frost and poison. The first two fall as it is hurt.',
+    hp: 3050, speed: 1.2, gold: 450, damage: 6, armor: 0.1, resist: {}, flying: false,
+    scale: 2.6, radius: 2.0, height: 6.6, stride: 1.2, chill: 0.3, regen: 0,
+    traits: ['Three heads', 'Each head halves two damage types', 'Stuns towers when a head falls', 'Immune to freeze'], cap: 2, boss: true,
+  },
   kraken: {
     id: 'kraken', name: 'Kraken', desc: 'The terror of the isles, hauled up onto the road. Its tentacles drag the nearest towers under, and arrows slide off its hide.',
     hp: 2900, speed: 1.3, gold: 450, damage: 6, armor: 0.15, resist: { lightning: 1.35, physical: 0.85, frost: 0.9 }, flying: false,
-    scale: 2.5, radius: 2.0, height: 5.6, stride: 1.2, chill: 0.3, regen: 0,
+    scale: 2.5, radius: 2.0, height: 6.6, stride: 1.2, chill: 0.3, regen: 0,
     traits: ['Drags towers under', 'Slippery hide', 'Weak to lightning', 'Immune to freeze'], cap: 2, boss: true,
   },
 };

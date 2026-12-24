@@ -50,6 +50,28 @@ describe('damage', () => {
   });
 });
 
+describe('the new guardians', () => {
+  it('Salt Nhang: the crust lets a tenth through until enough hits crack it, then grows back', () => {
+    const e = en.spawn('nhang', 1000, 1)!, first = e.crust;
+    const crusted = en.hit(e, 100, 'magic', null);
+    en.hit(e, 1, 'poison', null, true); // poison ticking does not chip salt
+    expect(e.crust).toBe(first - 1);
+    while (e.crust > 0) en.hit(e, 1, 'magic', null);
+    expect(en.hit(e, 100, 'magic', null)).toBeCloseTo(crusted * 10);
+    for (let t = 0; t < 10; t += 0.1) en.update(0.1, t);
+    expect(e.crust).toBeGreaterThan(0);
+  });
+  it('Three-Headed Dev: each head halves its own damage types until it falls', () => {
+    const e = en.spawn('dev', 1000, 1)!, bolt = 100 * (1 - ENEMIES.dev.armor);
+    const dealt = () => [en.hit(e, 100, 'physical', null) / bolt, en.hit(e, 100, 'magic', null) / 100, en.hit(e, 100, 'frost', null) / 100].map((v) => +v.toFixed(2));
+    expect(dealt()).toEqual([0.5, 0.5, 0.5]);
+    e.hp = e.maxHp * 0.6; en.update(0.01, 0);
+    expect(dealt()).toEqual([1, 0.5, 0.5]);
+    e.hp = e.maxHp * 0.3; en.update(0.01, 0);
+    expect(dealt()).toEqual([1, 1, 0.5]);
+  });
+});
+
 describe('homing shots', () => {
   const fly = () => { for (let i = 0; i < 600 && shots.count; i++) shots.update(1 / 60); };
   it('hit the enemy they were fired at', () => {
