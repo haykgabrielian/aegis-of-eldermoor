@@ -37,6 +37,11 @@ export interface EnemyDef {
   raid?: { every: number; hits: number };
 }
 
+/** The Dev's heads in the order they fall. Each halves its two kinds of damage while it stands; the last falls with him. */
+export const DEV_HEADS: [name: string, wards: DamageType[]][] = [
+  ['Iron head', ['physical', 'explosive']], ['Witch head', ['magic', 'lightning']], ['Horned head', ['frost', 'poison']],
+];
+
 export const ENEMY_ORDER: EnemyId[] = ['goblin', 'skeleton', 'orc', 'knight', 'troll', 'dragon', 'shaman', 'bearer', 'bat', 'boss', 'wyrm', 'treant', 'giant', 'titan', 'lich', 'roc', 'infernal', 'golem', 'kraken', 'nhang', 'dev', 'herald'];
 
 export const ENEMIES: Record<EnemyId, EnemyDef> = {

@@ -1,7 +1,7 @@
 import type { Game } from '../game/Game';
 import type { TowerId, TowerLevel } from '../config/towers';
 import { TOWERS, TOWER_ORDER } from '../config/towers';
-import { ENEMIES, ENEMY_ORDER } from '../config/enemies';
+import { DEV_HEADS, ENEMIES, ENEMY_ORDER } from '../config/enemies';
 import { LEVELS, TOTAL_WAVES, type LevelDef } from '../config/levels';
 import { TRIAL_GAP, TRIAL_TIMES, clockText, medalFor, nextMedal } from '../config/timeTrial';
 import { LAKES, PROVINCES, QUIET, WATERS } from '../config/worldMap';
@@ -159,18 +159,19 @@ export function renderAbout(g: Game, tab: 'enemies' | 'towers' | 'realms', icons
       const e = ENEMIES[id];
       const home = LEVELS.find((l) => l.finale?.boss === id);
       const tag = e.boss ? `<span class="tag boss">${home ? 'Guardian' : 'Boss'}</span>` : '';
-      const res = Object.entries(e.resist)
-        .map(([k, v]) => { const pct = Math.round(((v ?? 1) - 1) * 100); return `<span class="chip ${pct < 0 ? 'good' : 'bad'}">${DT[k]} ${pct > 0 ? '+' : '−'}${Math.abs(pct)}%</span>`; })
-        .join('');
+      const row = (type: string, mult: number) => { const pct = Math.round((mult - 1) * 100); return `<span class="${pct < 0 ? 'good' : 'bad'}">${DT[type]}<b>${pct > 0 ? '+' : '−'}${Math.abs(pct)}%</b></span>`; };
+      // the Dev's heads each halve two kinds of damage, so his list is split by head
+      const res = id === 'dev'
+        ? DEV_HEADS.map(([name, wards]) => `<em>${name}</em>${wards.map((w) => row(w, 0.5)).join('')}`).join('')
+        : Object.entries(e.resist).map(([k, v]) => row(k, v ?? 1)).join('');
       return `<article class="ab-card ${e.boss ? 'boss' : ''}">
-        <div class="ab-pic"><img src="${icons.enemies[id]}" alt="${e.name}"/>${e.flying ? '<span class="tag">Flying</span>' : ''}${tag}</div>
+        <div class="ab-pic"><img src="${icons.enemies[id]}" alt="${e.name}"/>${e.flying ? '<span class="tag">Flying</span>' : ''}${tag}${res ? `<div class="ab-dmg"><small>Damage taken</small>${res}</div>` : ''}</div>
         <div class="ab-text">${e.boss ? `<small>${home ? 'Guardian of ' + home.name + ' · final wave' : 'Leads wave 10 in every realm'}</small>` : ''}<h4>${e.name}</h4><p>${e.desc}</p>
           ${bar('Health', Math.log(e.hp), maxLog, e.hp.toLocaleString(), 'hp')}
           ${bar('Speed', e.speed, 4.5, e.speed.toFixed(1), 'spd')}
           ${bar('Armor', e.armor, 0.7, Math.round(e.armor * 100) + '%', 'arm')}
           <div class="ab-mini"><span>${I.heart}<b>${e.damage}</b> citadel damage</span><span>${I.coin}<b>${e.gold}</b> bounty</span></div>
-          <div class="chips">${e.traits.map((t) => `<span class="chip">${t}</span>`).join('')}</div>
-          ${res ? `<div class="chips dmg"><em>Damage taken</em>${res}</div>` : ''}</div></article>`;
+          <div class="chips">${e.traits.map((t) => `<span class="chip">${t}</span>`).join('')}</div></div></article>`;
     }).join('');
   } else if (tab === 'towers') {
     // three portraits per tower, rendered the first time this tab opens

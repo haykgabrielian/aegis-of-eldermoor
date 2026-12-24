@@ -455,8 +455,12 @@ nav { width: 290px; }
 .ab-card.realm .stars { align-items: center; margin-top: 6px; }
 .ab-card.realm .stars em { font-style: italic; color: var(--muted); font-size: 14px; margin-left: 8px; }
 @media (max-width: 760px) { .ab-card.wide { flex-direction: column; } .ab-table .note { display: none; } }
-.chips.dmg { align-items: center; }
-.chips.dmg em { font-style: italic; color: var(--muted); font-size: 13px; margin-right: 2px; }
+.ab-dmg { width: 100%; margin-top: 5px; font-size: 14px; line-height: 1.35; }
+.ab-dmg small { display: block; font: italic 13px var(--body); color: var(--muted); text-align: center; border-bottom: 1px solid var(--line); padding-bottom: 2px; margin-bottom: 3px; }
+.ab-dmg em { display: block; font-size: 13px; color: var(--muted); margin-top: 3px; }
+.ab-dmg span { display: flex; justify-content: space-between; color: #ff9a8a; }
+.ab-dmg .good { color: #9fd8ff; }
+.ab-dmg b { font-family: var(--num); }
 .ab-card.realm > * { flex: 0 0 auto; }
 #ab-body { grid-auto-rows: max-content; }
 #bossbar.away .bb-track { opacity: 0.35; }

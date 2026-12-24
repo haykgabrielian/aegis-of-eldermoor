@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RAID_FROM_WAVE } from '../config/waves';
 const THROW_T = 0.45;
-import { ENEMIES, ENEMY_ORDER, EnemyDef, EnemyId } from '../config/enemies';
+import { DEV_HEADS, ENEMIES, ENEMY_ORDER, EnemyDef, EnemyId } from '../config/enemies';
 import type { DamageType } from '../config/towers';
 import { enemyVisual, EnemyVisual, PartKind } from '../render/enemyModels';
 import { MAT } from '../render/geo';
@@ -87,7 +87,7 @@ const DEATH_COLORS: Record<EnemyId, RGB> = {
   titan: [0.65, 0.35, 0.22], lich: C.bone, roc: [0.8, 0.9, 1.0], infernal: [0.9, 0.3, 0.05], herald: [0.5, 0.3, 0.9], golem: [0.4, 0.9, 1.0], kraken: [0.4, 0.16, 0.55], nhang: [0.95, 0.8, 0.85], dev: [0.5, 0.34, 0.24],
 };
 /** Which of the Dev's heads wards off a damage type: 0 iron (falls first), 1 witch, 2 horned (falls with him). */
-const DEV_HEAD: Record<DamageType, number> = { physical: 0, explosive: 0, magic: 1, lightning: 1, frost: 2, poison: 2 };
+const DEV_HEAD = Object.fromEntries(DEV_HEADS.flatMap(([, wards], i) => wards.map((w) => [w, i]))) as Record<DamageType, number>;
 /** Hits the Nhang's salt takes to crack: the crust it arrives in, the thinner one that grows back, and the seconds between. */
 const CRUST = 40, CRUST_AGAIN = 26, CRUST_REGROW = 9;
 const DIE_TIME = 0.75;
