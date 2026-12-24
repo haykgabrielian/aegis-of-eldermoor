@@ -68,7 +68,7 @@ export class UI {
 
 <section id="menu" class="screen">
   <div class="menu-col">
-    <div class="logo"><div class="crest">${I.crest}</div><h1>Aegis</h1><h2>of Eldermoor</h2><p>Ten realms, one citadel, and the dark at the gate</p></div>
+    <div class="logo"><div class="crest">${I.crest}</div><h1>Aegis</h1><h2>of Hayq</h2><p>Ten realms, one citadel, and the dark at the gate</p></div>
     <nav>
       <button class="mbtn primary" data-act="play">${I.sword}<span>Play</span></button>
       <button class="mbtn" data-act="levels">${I.flag}<span>Select Realm</span></button>
@@ -753,7 +753,7 @@ export class UI {
 
   private openCredits() {
     this.openModal('credits', `<h3>Credits</h3>
-      <div class="cred"><p><b>Aegis of Eldermoor</b><br/>A 3D tower defense for the browser</p>
+      <div class="cred"><p><b>Aegis of Hayq</b><br/>A 3D tower defense for the browser</p>
       <p><small>Design, code, models, effects and score</small><br/>Built with Claude</p>
       <p><small>Rendering</small><br/>Three.js · WebGL</p>
       <p><small>Audio</small><br/>Synthesised live with the Web Audio API</p>
