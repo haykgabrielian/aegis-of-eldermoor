@@ -6,14 +6,14 @@ description: Rules for shipping this game as a web page - load time, bundle size
 # Web delivery
 
 1. **Runs from static files.** `npm run build` produces `dist/`; no server code, no engine install. Asset paths are relative (`base: './'` in `vite.config.ts`), so `dist/` works from a domain root or any sub-folder. Keep every URL in `index.html` relative.
-2. **Small download:** JS under 225 kB gzipped, CSS under 11 kB gzipped (raised from 10 for the Time Challenge, 2026-12-23; 10.1 kB now), only the font subsets used, no image or audio files (models, icons and sound are generated at run time).
+2. **Small download:** JS under 225 kB gzipped, CSS under 11 kB gzipped (raised from 10 for the Time Challenge, 2026-12-23; 10.1 kB now), only the font subsets used, no image or audio files (models, icons and sound are generated at run time) except the main menu logo, `src/assets/logo.webp` (115 kB, added at the owner's request 2026-12-25).
 3. **Fast start:** loading text paints first, then the world builds; a level builds in under 250 ms.
 4. **One dependency** at run time (three.js). A new dependency needs a size and need justification.
 5. **Browser support:** current Chrome, Edge, Firefox and Safari with WebGL 2. Feature-detect anything newer.
 6. **Survive GPU context loss:** handle `webglcontextlost` and reload on restore.
 7. **Pixel ratio capped at 2** with dynamic resolution, so 4K and Retina screens do not melt laptops.
 8. **Tab hidden means paused rendering** (requestAnimationFrame) and a clamped time step on return.
-9. **Identity:** title, favicon (the crest) and theme colour are set in `index.html`.
+9. **Identity:** title, favicon (`public/favicon.ico`) and theme colour are set in `index.html`.
 10. **Saved data** lives in localStorage under `aegis.*` keys and tolerates missing or old fields.
 11. **Not supported yet:** touch-only devices (no pinch zoom or tap-to-place flow). Say so rather than implying mobile works.
 

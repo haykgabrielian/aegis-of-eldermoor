@@ -12,6 +12,7 @@ import { I } from './svg';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const TYPE_LABEL: Record<DamageType, string> = { physical: 'Physical', explosive: 'Explosive', frost: 'Frost', magic: 'Arcane', poison: 'Poison', lightning: 'Lightning' };
+const LOGO = new URL('../assets/logo.webp', import.meta.url).href;
 const ROMAN = ['I', 'II', 'III'];
 
 export class UI {
@@ -68,7 +69,7 @@ export class UI {
 
 <section id="menu" class="screen">
   <div class="menu-col">
-    <div class="logo"><div class="crest">${I.crest}</div><h1>Aegis</h1><h2>of Hayq</h2><p>Ten realms, one citadel, and the dark at the gate</p></div>
+    <div class="logo"><h1><img src="${LOGO}" alt="Aegis of Hayq" width="929" height="617" draggable="false"/></h1><p>Ten realms, one citadel, and the dark at the gate</p></div>
     <nav>
       <button class="mbtn primary" data-act="play">${I.sword}<span>Play</span></button>
       <button class="mbtn" data-act="levels">${I.flag}<span>Select Realm</span></button>
