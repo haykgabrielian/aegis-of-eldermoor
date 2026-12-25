@@ -42,6 +42,7 @@ export class UI {
     };
     this.renderLevels();
     this.onPhase();
+    this.show('menu');
   }
 
   /** Draws the portraits the match screens need. Called in idle time after the menu is up. */
@@ -69,9 +70,9 @@ export class UI {
 
 <section id="menu" class="screen">
   <div class="menu-col">
-    <div class="logo"><h1><img src="${LOGO}" alt="Aegis of Hayq" width="929" height="617" draggable="false"/></h1><p>Ten realms, one citadel, and the dark at the gate</p></div>
+    <div class="logo"><h1><img src="${LOGO}" alt="Aegis of Hayq" width="929" height="617" draggable="false"/></h1><p>Twelve realms, one citadel, and the dark at the gate</p></div>
     <nav>
-      <button class="mbtn primary" data-act="play">${I.sword}<span>Play</span></button>
+      <button class="mbtn primary" data-act="play">${I.sword}<span>Play<small id="play-realm"></small></span></button>
       <button class="mbtn" data-act="levels">${I.flag}<span>Select Realm</span></button>
       <button class="mbtn" data-act="about">${I.book}<span>About</span></button>
       <button class="mbtn" data-act="settings">${I.gear}<span>Settings</span></button>
@@ -113,7 +114,7 @@ export class UI {
     <div class="wp-head"><span id="wp-kicker">Next Wave</span><h4 id="wp-name"></h4></div>
     <div id="wp-list"></div>
     <div id="wp-progress" class="hidden"><div id="wp-bar"></div></div>
-    <button id="b-wave" class="gbtn">${I.horn}<span id="b-wave-lbl">Call the Wave</span><kbd>Space</kbd></button>
+    <button id="b-wave" class="gbtn">${I.horn}<span id="b-wave-lbl">Call the Wave</span><kbd>Space</kbd><i class="glow"></i></button>
     <div id="pips">${pips}</div>
   </div>
 
@@ -128,7 +129,7 @@ export class UI {
   <button id="skip" class="hidden">Click to skip</button>
 </section>
 
-<div id="modal" class="hidden"><div id="modal-card" class="panel"></div></div>
+<div id="modal" class="hidden"><div id="modal-frame" class="slab"><div id="modal-card" role="dialog" aria-modal="true" tabindex="-1"></div></div></div>
 <div id="fade"></div>`;
   }
 
@@ -186,11 +187,49 @@ export class UI {
     $('#skip').addEventListener('click', () => g.cam.skipCinematic());
 
     window.addEventListener('keydown', (e) => this.key(e));
+    // caught on the way down, so an arrow key used in a menu never also moves the camera
+    window.addEventListener('keydown', (e) => this.arrows(e), true);
+  }
+
+  /** Arrow keys move between the controls of a menu or dialog, to the nearest one in that direction. */
+  private arrows(e: KeyboardEvent) {
+    const dir = ({ ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] } as Record<string, number[]>)[e.code];
+    if (!dir || (this.screen === 'game' && !this.modal)) return;
+    const [dx, dy] = dir, act = document.activeElement as HTMLElement;
+    e.stopPropagation();
+    if (dx && act.tagName === 'INPUT') return; // left and right move a slider
+    e.preventDefault();
+    if (dy && !this.modal && this.screen === 'about') return $('#ab-body').scrollBy({ top: dy * 140 });
+    const box = $(this.modal ? '#modal-card' : '#' + this.screen);
+    const all = [...box.querySelectorAll<HTMLElement>('button:not(:disabled), input, [tabindex="0"]')];
+    if (!all.includes(act)) return this.focus(all[0]);
+    const mid = (el: Element) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width / 2, h: b.height / 2 };
+    };
+    const from = mid(act);
+    let to: HTMLElement | undefined, best = Infinity;
+    for (const el of all) {
+      const m = mid(el), ahead = (m.x - from.x) * dx + (m.y - from.y) * dy;
+      if (ahead < 5) continue;
+      const side = Math.abs(dx ? m.y - from.y : m.x - from.x);
+      const gap = Math.max(0, side - (dx ? m.h + from.h : m.w + from.w)); // 0 when they overlap across the direction
+      if (gap > ahead * 2) continue; // too far off to the side to count as this direction
+      const score = ahead + gap * 2 + side * 0.1;
+      if (score < best) { best = score; to = el; }
+    }
+    // a list wraps round, the map does not
+    if (!to && dy && this.screen !== 'levels') to = dy > 0 ? all[0] : all[all.length - 1];
+    this.focus(to);
+  }
+
+  private focus(el?: HTMLElement | SVGElement | null) {
+    el?.focus({ preventScroll: this.screen === 'game' && !this.modal });
   }
 
   private key(e: KeyboardEvent) {
     const g = this.game;
-    if (e.repeat || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+    if (e.repeat || ((e.target as HTMLElement)?.tagName === 'INPUT' && e.code !== 'Escape')) return;
     // keyboard users: Enter or Space on a focused map territory picks it, as a click would
     const act = document.activeElement;
     if ((e.code === 'Enter' || e.code === 'Space') && act instanceof SVGElement && act.dataset.act) {
@@ -228,14 +267,18 @@ export class UI {
     }
   }
 
+  /** Play continues with the first realm not yet won. */
+  private nextRealm() {
+    return Math.max(0, LEVELS.findIndex((l) => !this.game.progress[l.id]));
+  }
+
   private action(act: string, el: HTMLElement) {
     const g = this.game, s = g.settings;
+    // where focus goes when the dialog or page this opens is closed again
+    if (!this.modal && this.screen === 'menu') this.opener = el;
     switch (act) {
       case 'play': {
-        // continue with the first realm not yet completed
-        let i = LEVELS.findIndex((l) => !g.progress[l.id]);
-        if (i < 0) i = 0;
-        this.launch(i);
+        this.launch(this.nextRealm());
         break;
       }
       case 'levels': this.mapSel = -1; this.renderLevels(); this.show('levels'); break;
@@ -256,10 +299,10 @@ export class UI {
       case 'help': this.openHelp(); break;
       case 'close': this.closeModal(); break;
       case 'resume': this.closeModal(); break;
-      case 'restart': this.closeModal(true); this.launch(g.levelIndex, g.cross, g.trial); break;
+      case 'restart': if (this.askFirst(act)) break; this.closeModal(true); this.launch(g.levelIndex, g.cross, g.trial); break;
       case 'cross': this.closeModal(true); this.launch(g.levelIndex, true); break;
       case 'next': this.closeModal(true); this.launch((g.levelIndex + 1) % LEVELS.length); break;
-      case 'quit': this.closeModal(true); this.toMenu(); break;
+      case 'quit': if (this.askFirst(act)) break; this.closeModal(true); this.toMenu(); break;
       case 'to-map': this.closeModal(true); this.toMenu(true); break;
       case 'mute-sfx':
         if (s.sfx > 0) { this.savedVol.sfx = s.sfx; s.sfx = 0; } else s.sfx = this.savedVol.sfx || 0.8;
@@ -271,12 +314,16 @@ export class UI {
       case 'upgrade': g.upgradeSelected(); break;
       case 'sell': g.sellSelected(); break;
       case 'focus': g.focusSelection(); break;
-      case 'shadows': s.shadows = el.dataset.v as never; g.applySettings(); this.openSettings(); break;
+      case 'shadows':
+        s.shadows = el.dataset.v as never;
+        g.applySettings();
+        el.parentElement!.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', String(b === el)); });
+        break;
       case 'toggle': {
         const k = el.dataset.k as 'bloom' | 'cinematic' | 'dmgNumbers' | 'adaptive' | 'fps';
         s[k] = k === 'adaptive' ? s.adaptive === false : !s[k];
         g.applySettings();
-        this.openSettings();
+        el.setAttribute('aria-checked', String(el.classList.toggle('on')));
         break;
       }
     }
@@ -297,6 +344,10 @@ export class UI {
     $('#menu').classList.toggle('hidden', screen !== 'menu');
     $('#levels').classList.toggle('hidden', screen !== 'levels');
     $('#hud').classList.toggle('hidden', screen !== 'game');
+    if (screen === 'menu') {
+      $('#play-realm').textContent = LEVELS[this.nextRealm()].name;
+      this.focus(this.opener);
+    } else if (screen !== 'game') this.focus($(screen === 'about' ? '.ab-tabs .on' : '#worldmap .terr.sel'));
   }
 
   private fade(mid: () => void) {
@@ -653,57 +704,79 @@ export class UI {
   }
 
   // ---------------------------------------------------------------- modals
-  private openModal(name: string, html: string, pause = true) {
-    const g = this.game;
+  private openModal(name: string, html: string, pause = true, focus = 'button, input') {
+    const g = this.game, card = $('#modal-card');
     this.modal = name;
-    $('#modal-card').innerHTML = html;
-    $('#modal-card').className = 'panel m-' + name;
+    card.innerHTML = html;
+    card.className = 'm-' + name;
+    card.setAttribute('aria-label', card.querySelector('h3')!.textContent!);
     $('#modal').classList.remove('hidden');
+    this.block(true);
     if (pause && this.screen === 'game' && !g.paused) {
       g.togglePause(true);
       this.autoPaused = true;
     }
     document.body.classList.remove('paused');
+    this.focus(focus ? card.querySelector<HTMLElement>(focus) : card);
+  }
+  /** Nothing behind an open dialog can be clicked or focused. */
+  private block(on: boolean) {
+    for (const el of this.root.querySelectorAll<HTMLElement>(':scope > section')) el.inert = on;
   }
   private autoPaused = false;
+  /** Escape and Close go back one step: to the pause menu if it opened this dialog, else to the screen behind. */
   private closeModal(silent = false) {
     if (this.modal === 'end' && !silent) return;
-    const was = this.modal;
+    const back = this.backTo;
+    this.backTo = '';
+    if (back && !silent) return this.openPause(back);
     this.modal = null;
     $('#modal').classList.add('hidden');
+    this.block(false);
     if (this.autoPaused) {
       this.autoPaused = false;
       this.game.togglePause(false);
     }
-    if (!silent && (was === 'settings' || was === 'help') && this.screen === 'game' && this.returnToPause) {
-      this.returnToPause = false;
-      this.openPause();
-    }
+    if (this.screen === 'menu') this.focus(this.opener);
   }
-  private returnToPause = false;
+  /** Set while a dialog opened from the pause menu is up: the pause entry to focus on the way back. */
+  private backTo = '';
+  private opener: HTMLElement | null = null;
 
-  private openPause() {
+  /** Leaving a battle under way from the pause menu asks first. True when it has asked. */
+  private askFirst(act: 'restart' | 'quit') {
+    const g = this.game;
+    if (this.modal !== 'pause' || (!g.wave && !g.stats.built)) return false;
+    this.backTo = act;
+    const go = act === 'restart' ? 'Restart' : 'Leave';
+    this.openModal('confirm', `<h3>${go} Battle?</h3><p class="sub">${g.wave ? `You are on wave ${g.wave}${g.trial ? '' : ` of ${g.totalWaves}`}. ` : ''}This battle and every tower in it will be lost.</p>
+      <div class="mrow"><button class="mbtn" data-act="close"><span>Go Back</span></button>
+      <button class="mbtn danger" data-act="${act}">${act === 'restart' ? I.restart : I.back}<span>${go}</span></button></div>`);
+    return true;
+  }
+
+  private openPause(focus = 'resume') {
     const g = this.game;
     if (g.phase === 'won' || g.phase === 'lost' || g.phase === 'intro') return;
     this.openModal('pause', `<h3>Paused</h3><p class="sub">${g.level.name}${g.trial ? ' · Time Challenge' : ''} · Wave ${Math.max(1, g.wave)}${g.trial ? '' : ` of ${g.totalWaves}`}</p>
       <div class="mcol"><button class="mbtn primary" data-act="resume">${I.play}<span>Resume</span></button>
-      <button class="mbtn" data-act="restart">${I.restart}<span>Restart Realm</span></button>
       <button class="mbtn" data-act="settings">${I.gear}<span>Settings</span></button>
       <button class="mbtn" data-act="help">${I.scroll}<span>Controls</span></button>
-      <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div>`);
+      <button class="mbtn apart" data-act="restart">${I.restart}<span>Restart Realm</span></button>
+      <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div>`, true, `[data-act=${focus}]`);
   }
 
   private openSettings() {
     const g = this.game, s = g.settings;
-    if (this.modal === 'pause') this.returnToPause = true;
+    if (this.modal === 'pause') this.backTo = 'settings';
     const slider = (k: 'master' | 'sfx' | 'music', label: string, icon: string) =>
       `<label class="sl">${icon}<span>${label}</span><input type="range" min="0" max="100" value="${Math.round(s[k] * 100)}" data-k="${k}"/><b>${Math.round(s[k] * 100)}</b></label>`;
     const tog = (k: 'bloom' | 'cinematic' | 'dmgNumbers' | 'adaptive' | 'fps', label: string, sub: string) =>
-      `<button class="tog ${(k === 'adaptive' ? s.adaptive !== false : s[k]) ? 'on' : ''}" data-act="toggle" data-k="${k}"><div><span>${label}</span><small>${sub}</small></div><i></i></button>`;
+      `<button class="tog ${(k === 'adaptive' ? s.adaptive !== false : s[k]) ? 'on' : ''}" role="switch" aria-checked="${!!(k === 'adaptive' ? s.adaptive !== false : s[k])}" data-act="toggle" data-k="${k}"><div><span>${label}</span><small>${sub}</small></div><i></i></button>`;
     this.openModal('settings', `<h3>Settings</h3>
       <h5>Audio</h5>${slider('master', 'Master', I.speaker)}${slider('sfx', 'Effects', I.spark)}${slider('music', 'Music', I.note)}
       <h5>Graphics</h5>
-      <div class="seg"><span>Shadows</span>${(['off', 'low', 'high'] as const).map((v) => `<button data-act="shadows" data-v="${v}" class="${s.shadows === v ? 'on' : ''}">${v === 'low' ? 'Standard' : v === 'off' ? 'Off' : 'High'}</button>`).join('')}</div>
+      <div class="seg"><span>Shadows</span>${(['off', 'low', 'high'] as const).map((v) => `<button data-act="shadows" data-v="${v}" class="${s.shadows === v ? 'on' : ''}" aria-pressed="${s.shadows === v}">${v === 'low' ? 'Standard' : v === 'off' ? 'Off' : 'High'}</button>`).join('')}</div>
       ${tog('bloom', 'Bloom glow', 'Soft glow on magic, fire and lightning')}
       ${tog('adaptive', 'Adaptive resolution', 'Lowers render resolution when the frame rate drops')}
       ${tog('fps', 'Frame-rate counter', 'Shows frames per second in the corner')}
@@ -724,7 +797,7 @@ export class UI {
   }
 
   private openHelp() {
-    if (this.modal === 'pause') this.returnToPause = true;
+    if (this.modal === 'pause') this.backTo = 'help';
     const row = (k: string, v: string) => `<div><kbd>${k}</kbd><span>${v}</span></div>`;
     this.openModal('help', `<h3>Controls</h3><div class="keys">
       ${row('Left drag', 'Pan the camera')}${row('Right drag', 'Rotate the camera')}${row('Wheel', 'Zoom in and out')}${row('W A S D', 'Pan')}${row('Q / E', 'Rotate')}
@@ -749,7 +822,7 @@ export class UI {
       <div class="endstats">${stat('Waves faced', String(g.wave))}${stat('Enemies slain', String(st.kills))}${stat('Gold earned', st.earned.toLocaleString())}${stat('Towers built', String(st.built))}${stat('Best time', clockText(g.trials[id]))}</div>
       <div class="mrow"><button class="mbtn primary" data-act="restart">${I.restart}<span>Try Again</span></button>
       <button class="mbtn" data-act="to-map">${I.flag}<span>World Map</span></button>
-      <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div></div>`, false);
+      <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div></div>`, false, '');
   }
 
   private openCredits() {
@@ -759,7 +832,7 @@ export class UI {
       <p><small>Rendering</small><br/>Three.js · WebGL</p>
       <p><small>Audio</small><br/>Synthesised live with the Web Audio API</p>
       <p><small>Typefaces</small><br/>Cinzel · EB Garamond</p>
-      <p class="fine">Every model, texture and sound in this game is generated procedurally at runtime. No external assets are loaded.</p></div>
+      <p class="fine">Every model, texture and sound in this game is generated as you play. The logo is the only picture it loads.</p></div>
       <button class="mbtn small" data-act="close"><span>Close</span></button>`, false);
   }
 
@@ -767,7 +840,7 @@ export class UI {
     const g = this.game;
     if (g.phase !== 'won' && g.phase !== 'lost') return;
     if (this.modal === 'end') return;
-    this.modal = null;
+    this.backTo = '';
     const won = g.phase === 'won', st = g.stats;
     if (g.trial) return this.openTrialEnd();
     const stars = won ? g.stars : 0;
@@ -785,6 +858,6 @@ export class UI {
       <div class="mrow">      ${won && g.levelIndex < LEVELS.length - 1 ? `<button class="mbtn ${offerX ? '' : 'primary'}" data-act="next">${I.sword}<span>Next Realm</span></button>` : ''}
       <button class="mbtn ${won && (offerX || g.levelIndex < LEVELS.length - 1) ? '' : 'primary'}" data-act="restart">${I.restart}<span>${won ? 'Play Again' : 'Try Again'}</span></button>
       ${won ? `<button class="mbtn" data-act="to-map">${I.flag}<span>World Map</span></button>` : ''}
-      <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div></div>`, false);
+      <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div></div>`, false, '');
   }
 }

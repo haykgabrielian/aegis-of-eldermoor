@@ -6,7 +6,7 @@ description: Rules for shipping this game as a web page - load time, bundle size
 # Web delivery
 
 1. **Runs from static files.** `npm run build` produces `dist/`; no server code, no engine install. Asset paths are relative (`base: './'` in `vite.config.ts`), so `dist/` works from a domain root or any sub-folder. Keep every URL in `index.html` relative.
-2. **Small download:** JS under 225 kB gzipped, CSS under 11 kB gzipped (raised from 10 for the Time Challenge, 2026-12-23; 10.1 kB now), only the font subsets used, no image or audio files (models, icons and sound are generated at run time) except the main menu logo, `src/assets/logo.webp` (115 kB, added at the owner's request 2026-12-25).
+2. **Small download:** JS under 225 kB gzipped, CSS under 11 kB gzipped (raised from 10 for the Time Challenge, 2026-12-23; 10.7 kB after the stone menus and battle panels), only the font subsets used, no image or audio files (models, icons and sound are generated at run time) except the main menu logo, `src/assets/logo.webp` (115 kB, added at the owner's request 2026-12-25).
 3. **Fast start:** loading text paints first, then the world builds; a level builds in under 250 ms.
 4. **One dependency** at run time (three.js). A new dependency needs a size and need justification.
 5. **Browser support:** current Chrome, Edge, Firefox and Safari with WebGL 2. Feature-detect anything newer.

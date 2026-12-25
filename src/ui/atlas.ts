@@ -147,7 +147,7 @@ export function renderLevels(g: Game, sel: number) {
 }
 
 export function renderAbout(g: Game, tab: 'enemies' | 'towers' | 'realms', icons: Icons, rate: (l: TowerLevel) => string) {
-  document.querySelectorAll('#about .ab-tabs button').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.tab === tab));
+  document.querySelectorAll('#about .ab-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.classList.toggle('on', (b as HTMLElement).dataset.tab === tab))));
   const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
   const DT: Record<string, string> = { physical: 'Physical', explosive: 'Explosive', frost: 'Frost', magic: 'Arcane', poison: 'Poison', lightning: 'Lightning' };
   const bar = (label: string, v: number, max: number, text: string, cls: string) =>
