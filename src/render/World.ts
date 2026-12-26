@@ -133,6 +133,15 @@ export class World {
     this.renderer.toneMappingExposure = p.exposure;
   }
 
+  private lit = 0;
+  /** Distant lightning: lifts the light from the sky by `f` (0-1) and lets it fall back. */
+  flash(f: number, p: Palette) {
+    if (f === this.lit) return;
+    this.lit = f;
+    this.hemi.intensity = p.hemiIntensity * (1 + f * 0.75);
+    this.skyUniforms.uHorizon.value.setHex(p.skyHorizon).multiplyScalar(1 + f * 0.5);
+  }
+
   setShadows(q: ShadowQuality) {
     this.sun.castShadow = q !== 'off';
     this.shadowWanted = q === 'high' ? 4096 : 2048;

@@ -4,5 +4,5 @@ import { defineConfig } from 'vite';
 // (a domain root, a sub-folder, GitHub Pages, itch.io).
 export default defineConfig({
   base: './',
-  build: { target: 'es2020', chunkSizeWarningLimit: 800 },
+  build: { target: 'es2022', chunkSizeWarningLimit: 800 },
 });

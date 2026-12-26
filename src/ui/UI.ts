@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Game } from '../game/Game';
 import { Tower, WEAR_MAX } from '../game/Towers';
-import { Medal, MEDALS, TRIAL_TIMES, clockText, nextMedal } from '../config/timeTrial';
+import { clockText, nextMedal } from '../config/timeTrial';
 import { TOWERS, TOWER_ORDER, TowerId, PRIORITIES, DMG_COLORS, DamageType, TowerLevel } from '../config/towers';
 import { medalTag } from './medal';
 import { ENEMIES, EnemyId } from '../config/enemies';
@@ -51,8 +51,7 @@ export class UI {
       img.src = this.icons.towers[img.dataset.ic as TowerId];
       img.removeAttribute('data-ic');
     }
-    void this.icons.enemies;
-    this.withAtlas(() => {});
+    this.withAtlas(() => void this.icons.enemies);
   }
 
   // -------------------------------------------------------------- template
@@ -70,7 +69,7 @@ export class UI {
 
 <section id="menu" class="screen">
   <div class="menu-col">
-    <div class="logo"><h1><img src="${LOGO}" alt="Aegis of Hayq" width="929" height="617" draggable="false"/></h1><p>Twelve realms, one citadel, and the dark at the gate</p></div>
+    <div class="logo"><h1><img src="${LOGO}" alt="Aegis of Hayq" width="929" height="617" draggable="false"/></h1><p>Fifteen realms, one citadel, and the dark at the gate</p></div>
     <nav>
       <button class="mbtn primary" data-act="play">${I.sword}<span>Play<small id="play-realm"></small></span></button>
       <button class="mbtn" data-act="levels">${I.flag}<span>Select Realm</span></button>
@@ -105,9 +104,9 @@ export class UI {
     <div class="stat" title="Enemies remaining">${I.skull}<b id="s-foes">0</b></div>
   </div>
   <div id="ctrl" class="panel">
-    <button id="b-speed" class="ib" title="Game speed (F)"><span id="speed-lbl">1×</span></button>
-    <button id="b-pause" class="ib" title="Pause (P)">${I.pause}</button>
-    <button id="b-menu" class="ib" title="Menu (Esc)">${I.gear}</button>
+    <button id="b-speed" class="ib" title="Game speed (F)" aria-label="Game speed"><span id="speed-lbl">1×</span></button>
+    <button id="b-pause" class="ib" title="Pause (P)" aria-label="Pause">${I.pause}</button>
+    <button id="b-menu" class="ib" title="Menu (Esc)" aria-label="Menu">${I.gear}</button>
   </div>
 
   <div id="wavepanel" class="panel">
@@ -363,11 +362,12 @@ export class UI {
   /** Fades to the match screen and starts a realm. */
   launch(index: number, cross = false, trial = false) {
     this.game.audio.unlock();
-    this.fade(() => {
+    // the same file brings the guardians' models, so a battle waits for it
+    this.withAtlas(() => this.fade(() => {
       this.clearFloaters();
       this.show('game');
       this.game.startLevel(index, cross, trial);
-    });
+    }));
   }
   /** Leave the match. The screen is chosen inside the fade, or the fade's own switch would undo it. */
   private toMenu(toMap = false) {
@@ -768,72 +768,31 @@ export class UI {
 
   private openSettings() {
     const g = this.game, s = g.settings;
-    if (this.modal === 'pause') this.backTo = 'settings';
-    const slider = (k: 'master' | 'sfx' | 'music', label: string, icon: string) =>
-      `<label class="sl">${icon}<span>${label}</span><input type="range" min="0" max="100" value="${Math.round(s[k] * 100)}" data-k="${k}"/><b>${Math.round(s[k] * 100)}</b></label>`;
-    const tog = (k: 'bloom' | 'cinematic' | 'dmgNumbers' | 'adaptive' | 'fps', label: string, sub: string) =>
-      `<button class="tog ${(k === 'adaptive' ? s.adaptive !== false : s[k]) ? 'on' : ''}" role="switch" aria-checked="${!!(k === 'adaptive' ? s.adaptive !== false : s[k])}" data-act="toggle" data-k="${k}"><div><span>${label}</span><small>${sub}</small></div><i></i></button>`;
-    this.openModal('settings', `<h3>Settings</h3>
-      <h5>Audio</h5>${slider('master', 'Master', I.speaker)}${slider('sfx', 'Effects', I.spark)}${slider('music', 'Music', I.note)}
-      <h5>Graphics</h5>
-      <div class="seg"><span>Shadows</span>${(['off', 'low', 'high'] as const).map((v) => `<button data-act="shadows" data-v="${v}" class="${s.shadows === v ? 'on' : ''}" aria-pressed="${s.shadows === v}">${v === 'low' ? 'Standard' : v === 'off' ? 'Off' : 'High'}</button>`).join('')}</div>
-      ${tog('bloom', 'Bloom glow', 'Soft glow on magic, fire and lightning')}
-      ${tog('adaptive', 'Adaptive resolution', 'Lowers render resolution when the frame rate drops')}
-      ${tog('fps', 'Frame-rate counter', 'Shows frames per second in the corner')}
-      <h5>Gameplay</h5>
-      ${tog('cinematic', 'Cinematic wave camera', 'Sweep to the portal when a boss arrives')}
-      ${tog('dmgNumbers', 'Damage numbers', 'Floating numbers on every hit')}
-      <button class="mbtn small" data-act="close"><span>Done</span></button>`);
-    document.querySelectorAll<HTMLInputElement>('#modal-card input[type=range]').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        const k = inp.dataset.k as 'master' | 'sfx' | 'music';
-        s[k] = +inp.value / 100;
-        inp.nextElementSibling!.textContent = inp.value;
-        g.applySettings();
-        this.syncMute();
+    this.withAtlas((a) => {
+      if (this.modal === 'pause') this.backTo = 'settings';
+      this.openModal('settings', a.settingsHtml(s));
+      document.querySelectorAll<HTMLInputElement>('#modal-card input[type=range]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          const k = inp.dataset.k as 'master' | 'sfx' | 'music';
+          s[k] = +inp.value / 100;
+          inp.nextElementSibling!.textContent = inp.value;
+          g.applySettings();
+          this.syncMute();
+        });
+        inp.addEventListener('change', () => g.audio.play('click'));
       });
-      inp.addEventListener('change', () => g.audio.play('click'));
     });
   }
 
   private openHelp() {
-    if (this.modal === 'pause') this.backTo = 'help';
-    const row = (k: string, v: string) => `<div><kbd>${k}</kbd><span>${v}</span></div>`;
-    this.openModal('help', `<h3>Controls</h3><div class="keys">
-      ${row('Left drag', 'Pan the camera')}${row('Right drag', 'Rotate the camera')}${row('Wheel', 'Zoom in and out')}${row('W A S D', 'Pan')}${row('Q / E', 'Rotate')}
-      ${row(`1 – ${TOWER_ORDER.length}`, 'Choose a tower to build')}${row('Shift + click', 'Build several in a row')}${row('U', 'Upgrade selected tower')}${row('X', 'Sell selected tower')}
-      ${row('T', 'Cycle targeting priority')}${row('C', 'Centre on selection')}${row('H', 'Reset the camera')}${row('Space', 'Call the next wave')}${row('F', 'Toggle 2× speed')}${row('P', 'Pause')}${row('Esc', 'Cancel / menu')}
-      </div><button class="mbtn small" data-act="close"><span>Done</span></button>`);
-  }
-
-  private openTrialEnd() {
-    const g = this.game, st = g.stats, r = g.trialResult;
-    if (!r) return;
-    const id = g.level.id, aim = nextMedal(id, r.time);
-    const stat = (l: string, v: string) => `<div><b>${v}</b><span>${l}</span></div>`;
-    const row = (m: Medal, t: number) => `<div class="tt-row ${r.time >= t ? 'on' : ''}">${medalTag(m)}<b>${clockText(t)}</b></div>`;
-    this.openModal('end', `<div class="end ${r.medal ? 'won' : 'lost'}">
-      <div class="crest">${r.medal ? I.clock : I.skull}</div>
-      <h3>${r.medal ? 'A Stand to Remember' : 'The Citadel Has Fallen'}</h3>
-      <p class="sub">${g.level.name} held until wave ${g.wave}</p>
-      <div class="tt-time">${clockText(r.time)}${r.record ? '<em>New best</em>' : ''}</div>
-      <div class="tt-rows">${MEDALS.map((m, i) => row(m, TRIAL_TIMES[id][i])).join('')}</div>
-      <p class="sub">${aim ? `${Math.ceil(aim.at - r.time)} more seconds would earn ${aim.medal}.` : r.record ? 'Gold, and a new record. How much longer can you hold?' : `Your record stands at ${clockText(r.best!)}.`}</p>
-      <div class="endstats">${stat('Waves faced', String(g.wave))}${stat('Enemies slain', String(st.kills))}${stat('Gold earned', st.earned.toLocaleString())}${stat('Towers built', String(st.built))}${stat('Best time', clockText(g.trials[id]))}</div>
-      <div class="mrow"><button class="mbtn primary" data-act="restart">${I.restart}<span>Try Again</span></button>
-      <button class="mbtn" data-act="to-map">${I.flag}<span>World Map</span></button>
-      <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div></div>`, false, '');
+    this.withAtlas((a) => {
+      if (this.modal === 'pause') this.backTo = 'help';
+      this.openModal('help', a.helpHtml());
+    });
   }
 
   private openCredits() {
-    this.openModal('credits', `<h3>Credits</h3>
-      <div class="cred"><p><b>Aegis of Hayq</b><br/>A 3D tower defense for the browser</p>
-      <p><small>Design, code, models, effects and score</small><br/>Built with Claude</p>
-      <p><small>Rendering</small><br/>Three.js · WebGL</p>
-      <p><small>Audio</small><br/>Synthesised live with the Web Audio API</p>
-      <p><small>Typefaces</small><br/>Cinzel · EB Garamond</p>
-      <p class="fine">Every model, texture and sound in this game is generated as you play. The logo is the only picture it loads.</p></div>
-      <button class="mbtn small" data-act="close"><span>Close</span></button>`, false);
+    this.withAtlas((a) => this.openModal('credits', a.creditsHtml(), false));
   }
 
   private openEnd() {
@@ -841,23 +800,6 @@ export class UI {
     if (g.phase !== 'won' && g.phase !== 'lost') return;
     if (this.modal === 'end') return;
     this.backTo = '';
-    const won = g.phase === 'won', st = g.stats;
-    if (g.trial) return this.openTrialEnd();
-    const stars = won ? g.stars : 0;
-    const stat = (l: string, v: string) => `<div><b>${v}</b><span>${l}</span></div>`;
-    // after a win on the classic road, the realm's crossroads is the first thing on offer
-    const offerX = won && !g.cross && !!LEVELS[g.levelIndex].cross;
-    this.openModal('end', `<div class="end ${won ? 'won' : 'lost'}">
-      <div class="crest">${won ? I.crest : I.skull}</div>
-      <h3>${won ? 'Victory' : 'The Citadel Has Fallen'}</h3>
-      <p class="sub">${won ? `${g.level.name} is reclaimed. ${LEVELS.filter((l) => g.progress[l.id]).length} of ${LEVELS.length} territories are yours.` : `Overrun on wave ${g.wave} of ${g.totalWaves}. The horde marches on.`}</p>
-      ${won ? `<div class="stars big">${[1, 2, 3].map((n) => `<span class="${n <= stars ? 'on' : ''}" style="animation-delay:${n * 0.25}s">${I.star}</span>`).join('')}</div>` : ''}
-      <div class="endstats">${stat('Enemies slain', String(st.kills))}${stat('Gold earned', st.earned.toLocaleString())}${stat('Towers built', String(st.built))}${stat('Citadel health', `${g.lives}/${g.maxLives}`)}${stat('Battle time', clockText(st.time))}</div>
-      ${offerX ? `<p class="sub endx">Ready for more? <b>Crossroads</b> is this realm on a longer road with ${1 + LEVELS[g.levelIndex].cross!.forks.length} ways to the citadel. Or march on to the next realm.</p>` : ''}
-      ${offerX ? `<div class="mrow xrow"><button class="mbtn primary" data-act="cross">${I.flag}<span>Play Crossroads</span></button></div>` : ''}
-      <div class="mrow">      ${won && g.levelIndex < LEVELS.length - 1 ? `<button class="mbtn ${offerX ? '' : 'primary'}" data-act="next">${I.sword}<span>Next Realm</span></button>` : ''}
-      <button class="mbtn ${won && (offerX || g.levelIndex < LEVELS.length - 1) ? '' : 'primary'}" data-act="restart">${I.restart}<span>${won ? 'Play Again' : 'Try Again'}</span></button>
-      ${won ? `<button class="mbtn" data-act="to-map">${I.flag}<span>World Map</span></button>` : ''}
-      <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div></div>`, false, '');
+    this.withAtlas((a) => this.openModal('end', g.trial ? a.trialEndHtml(g) : a.endHtml(g), false, ''));
   }
 }

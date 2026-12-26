@@ -3,14 +3,17 @@ import type { TowerId, TowerLevel } from '../config/towers';
 import { TOWERS, TOWER_ORDER } from '../config/towers';
 import { DEV_HEADS, ENEMIES, ENEMY_ORDER } from '../config/enemies';
 import { LEVELS, TOTAL_WAVES, type LevelDef } from '../config/levels';
-import { TRIAL_GAP, TRIAL_TIMES, clockText, medalFor, nextMedal } from '../config/timeTrial';
+import { MEDALS, TRIAL_GAP, TRIAL_TIMES, clockText, medalFor, nextMedal, type Medal } from '../config/timeTrial';
+import { REALM_TEXT } from '../config/realmText';
 import { LAKES, PROVINCES, QUIET, WATERS } from '../config/worldMap';
-import { renderCitadels, renderTowerLevels, type Icons } from '../render/icons';
+import type { Icons } from '../render/icons';
+import { renderCitadels, renderTowerLevels } from '../render/albumIcons';
+import '../render/guardianModels';
+import '../render/scenery';
 import { medalTag } from './medal';
 import { I } from './svg';
-import '../render/guardianModels';
 
-/** The realm map and the About pages. Loaded on demand, so none of it slows the first download. */
+/** The realm map, the About pages and the Settings, Controls, Credits and end-of-battle dialogs. Loaded on demand, so none of it slows the first download. */
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const ROMAN = ['I', 'II', 'III'];
@@ -18,6 +21,7 @@ const ROMAN = ['I', 'II', 'III'];
 /** Name and one-line description of each realm's citadel, shown on the About screen. */
 const CITADELS: Record<string, [string, string]> = {
   desert: ['The Domed Citadel', 'Sandstone walls under teal onion domes, each tipped with a gold spire.'],
+  orchard: ['The Rose Palace', 'Walls of rose-coloured tuff under tall pointed domes, with blossom trailing over the battlements.'],
   jungle: ['The Stepped Temple', 'Mossy stone crowned with stepped tiers and gold idols, vines trailing down the walls.'],
   mountain: ['The Snowbound Keep', 'Grey stone under steep slate spires, with snow on every cap and wall.'],
   canyon: ['The Adobe Fort', 'Red clay towers with flat tops, timber beams and cloth canopies against the sun.'],
@@ -27,6 +31,8 @@ const CITADELS: Record<string, [string, string]> = {
   void: ['The Crystal Citadel', 'Great glowing crystals stand where roofs should be, with shards adrift around the keep.'],
   cave: ['The Deep Hold', 'Squat iron-capped towers banded in gold, each lit by a forge-fire gem.'],
   forest: ['The Timbered Hold', 'Dark stone under broad wooden roofs, a fighting gallery round the keep and red ivy on the walls.'],
+  ark: ['The Shipwright\'s Keep', 'Pale limestone bound with ship\'s timber, and an upturned boat for every roof.'],
+  storm: ['The Thunder Hold', 'Blue-black slate spires wound with copper, each one drawing the lightning down to a glowing orb.'],
   salt: ['The Turquoise Fort', 'White walls banded with turquoise tile, a salt crystal on every tower and more growing at their feet.'],
   coast: ['The Harbour Fort', 'Whitewashed walls with a lighthouse lantern glowing under every red cap.'],
 };
@@ -40,6 +46,8 @@ const INK = {
   ship: '<path d="M-13 3H13L9 10H-9ZM0 3V-16M2 -14Q12 -8 9 1H2ZM-2 -12Q-10 -6 -8 1H-2Z"/><path d="M-20 13q4 -3 8 0t8 0t8 0t8 0"/>',
 };
 /** Each kind of land: its large drawing and its small one. */
+/** Drawn once, on Ayrarat: there is only one Ark. */
+const ARK_INK = '<g transform="scale(1.35)"><path d="M-17 -3Q-13 8 -8 9H9Q15 7 17 -7L10 -3H-9Z"/><path d="M-5 -3V-9H6V-3M-7 -9L0 -13L8 -9ZM-13 2H14"/></g>';
 const INK_LAND: Record<LevelDef['biome'], [string, string]> = {
   desert: ['<path d="M-17 5Q-7 -8 2 2Q9 -4 17 5M-8 6q5 -5 9 -2"/>', '<path d="M0 8Q2 0 0 -7"/><path d="M-9 -4Q-5 -10 0 -7Q5 -10 9 -4M-8 -12Q-3 -13 0 -7Q3 -13 8 -12" fill="none"/>'],
   jungle: [TREE, TREE],
@@ -49,8 +57,11 @@ const INK_LAND: Record<LevelDef['biome'], [string, string]> = {
   sky: [PEAK + '<path d="M-20 10q1 -6 7 -4q3 -5 8 -1q5 -4 9 0q7 -2 8 5q-16 3 -32 0z"/>', TREE],
   volcano: ['<path d="M-18 11L-5 -10Q0 -7 5 -10L18 11"/><path d="M-2 -7L-4 2L0 5L-2 11M3 -7L5 1M6 -6L11 5M0 -13q-6 -4 -1 -8t0 -7M4 -13q5 -3 2 -7" fill="none"/>', HILL],
   cave: ['<path d="M-17 10L-12 -5L-3 -12L9 -8L17 10Z"/><path d="M9 -8l1 8M12 -1l1 7"/><path d="M-6 10V3Q0 -5 6 3V10Z" fill="#3b2414"/>', HILL],
-  coast: [HILL, TREE],
+  coast: ['<path d="M-13 5Q-2 -4 13 5Z"/><path d="M-1 1Q1 -5 0 -10M-8 -7Q-4 -13 0 -10Q4 -14 8 -7M-6 -14Q-2 -14 0 -10Q3 -15 7 -13M-17 9q3 -3 6 0t6 0t6 0t6 0t6 0" fill="none"/>', '<path d="M-9 -2q3 -3 6 0t6 0t6 0M-6 4q3 -3 6 0t6 0" fill="none"/>'],
   forest: ['<path d="M-7 9V2M-14 2a5 5 0 0 1 3 -9a5 5 0 0 1 9 1a4 4 0 0 1 1 8zM8 10V-1M8 -14Q15 -5 8 0Q1 -5 8 -14Z"/>', TREE],
+  orchard: ['<path d="M0 9V1L-5 -4M0 1L5 -5M-8 3a5 5 0 0 1 -3 -8a6 6 0 0 1 7 -7a6 6 0 0 1 10 1a5 5 0 0 1 5 8a4 4 0 0 1 -4 6"/><path d="M-7 -4h1M-2 -9h1M4 -9h1M7 -3h1M0 -5h1"/>', '<path d="M-9 7V-4M0 7V-4M9 7V-4M-9 -2Q-4 3 0 -2Q5 3 9 -2" fill="none"/>'],
+  ark: [HILL, '<path d="M0 9V-8M-8 4Q0 -2 8 4M-6 -1Q0 -6 6 -1M-4 -5Q0 -9 4 -5" fill="none"/>'],
+  storm: ['<path d="M-13 8L-3 -11L1 -4L4 -8L13 8"/><path d="M-3 -11L-5 -2L-2 1M4 -8L5 0"/>', '<path d="M2 -8L-3 0H2L-2 8" fill="none"/>'],
   salt: ['<path d="M-12 8L-9 -4L-6 8ZM-5 8L0 -12L5 8ZM5 8L9 -2L13 8Z"/><path d="M0 -12L1 8M-3 0h5"/>', '<path d="M-10 0q3 -3 6 0t6 0t6 0M-6 6q3 -3 6 0t6 0" fill="none"/>'],
   void: [HILL, '<path d="M0 -7L2 -2L7 0L2 2L0 7L-2 2L-7 0L-2 -2Z"/>'],
 };
@@ -87,16 +98,16 @@ export function renderLevels(g: Game, sel: number) {
     const poly = points(shape), xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]);
     const x0 = Math.min(...xs), y0 = Math.min(...ys), dx = Math.max(...xs) - x0, dy = Math.max(...ys) - y0;
     let sd = 99 + sx * 131; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-    // Mount Ararat, drawn large, belongs to Ayrarat
-    const put: [number, number, number][] = biome === 'void' ? [[562, 232, 2]] : [];
+    // Mount Ararat, drawn large, belongs to Ayrarat, and so does the one Ark
+    const put: [number, number, number][] = biome === 'ark' ? [[562, 232, 2], [405, 192, 3]] : [];
     for (let t = 0; t < 700 && put.length < 42; t++) {
       const x = x0 + rnd() * dx, y = y0 + rnd() * dy, kind = t < 250 ? 0 : 1, m = kind ? 9 : 18;
       if ([[0, 0], [-m, 0], [m, 0], [0, -m], [0, m * 0.6]].some(([a, b]) => !inside(poly, x + a, y + b) || waters.some((q) => inside(q, x + a, y + b)))) continue;
       if (Math.abs(x - sx) < w + m && y - sy > -up && y - sy < down + m) continue;
-      if (put.some((q) => Math.hypot(q[0] - x, (q[1] - y) * 1.5) < [31, 20, 62][q[2]] - kind * 6)) continue;
+      if (put.some((q) => Math.hypot(q[0] - x, (q[1] - y) * 1.5) < [31, 20, 62, 42][q[2]] - kind * 6)) continue;
       put.push([x, y, kind]);
     }
-    return put.sort((a, b) => a[1] - b[1]).map(([x, y, k]) => `<g transform="translate(${x.toFixed(0)} ${y.toFixed(0)})">${k > 1 ? INK.ararat : INK_LAND[biome][k]}</g>`).join('');
+    return put.sort((a, b) => a[1] - b[1]).map(([x, y, k]) => `<g transform="translate(${x.toFixed(0)} ${y.toFixed(0)})">${k > 2 ? ARK_INK : k > 1 ? INK.ararat : INK_LAND[biome][k]}</g>`).join('');
   };
   const land: string[] = [], top: string[] = [];
   LEVELS.forEach((l, i) => {
@@ -135,14 +146,14 @@ export function renderLevels(g: Game, sel: number) {
   const starRow = (n: number) => `<div class="stars">${[1, 2, 3].map((k) => `<span class="${k <= n ? 'on' : ''}">${I.star}</span>`).join('')}</div>`;
   const crossBtn = l.cross
     ? `<div class="li-road cross"><small>Crossroads · ${1 + l.cross.forks.length} roads</small>${starRow(g.progress[l.id + '+x'] ?? 0)}
-        <button class="mbtn" data-act="level" data-i="${sel}" data-x="1" title="${l.cross.desc}" ${own ? '' : 'disabled'}>${I.flag}<span>${own ? 'Crossroads' : 'Win Classic first'}</span></button></div>`
+        <button class="mbtn" data-act="level" data-i="${sel}" data-x="1" title="${REALM_TEXT[l.id].cross}" ${own ? '' : 'disabled'}>${I.flag}<span>${own ? 'Crossroads' : 'Win Classic first'}</span></button></div>`
     : '';
   const best = g.trials[l.id], held = medalFor(l.id, best ?? 0), aim = nextMedal(l.id, best ?? 0), [bronze, silver, gold] = TRIAL_TIMES[l.id].map(clockText);
   const trialBtn = `<div class="li-road trial"><small>Time Challenge</small>
         <div class="li-best">${best ? `${held ? medalTag(held) : ''}<b>${clockText(best)}</b>` : ''}${aim && !(best && held) ? medalTag(aim.medal, clockText(aim.at)) : ''}</div>
         <button class="mbtn" data-act="level" data-i="${sel}" data-t="1" title="Endless waves on the classic road, ${TRIAL_GAP} seconds apart. Hold out as long as you can: bronze at ${bronze}, silver at ${silver}, gold at ${gold}." ${own ? '' : 'disabled'}>${I.clock}<span>${own ? (best ? 'Beat Your Time' : 'Endless Waves') : 'Win Classic first'}</span></button></div>`;
-  $('#lv-info').innerHTML = `<div class="li-text"><small>${l.subtitle} · <span class="d-${l.difficulty.toLowerCase()}">${l.difficulty}</span>${own ? ' · Reclaimed' : ''}</small>
-    <h4>${l.name}</h4><p>${l.desc}</p></div>
+  $('#lv-info').innerHTML = `<div class="li-text"><small>${REALM_TEXT[l.id].subtitle} · <span class="d-${l.difficulty.toLowerCase()}">${l.difficulty}</span>${own ? ' · Reclaimed' : ''}</small>
+    <h4>${l.name}</h4><p>${REALM_TEXT[l.id].desc}</p></div>
     <div class="li-side"><div class="li-road">${l.cross ? '<small>Classic road</small>' : ''}${starRow(st)}
     <button class="mbtn primary" data-act="level" data-i="${sel}" data-x="0">${I.sword}<span>${own ? 'Defend Again' : 'Reclaim'}</span></button></div>${crossBtn}${trialBtn}</div>`;
 }
@@ -200,7 +211,7 @@ export function renderAbout(g: Game, tab: 'enemies' | 'towers' | 'realms', icons
           <path d="M-5 104 C40 70 70 108 110 84 S170 66 205 80" fill="none" stroke="${hex(p.road)}" stroke-width="7" stroke-linecap="round"/>
           <path d="M124 110 C116 92 136 84 128 62" fill="none" stroke="${hex(p.water)}" stroke-width="5" opacity=".9"/></svg>
           <span class="num">${i + 1}</span><span class="diff d-${l.difficulty.toLowerCase()}">${l.difficulty}</span></div>
-        <div class="ab-text"><small>${l.subtitle}</small><h4>${l.name}</h4><p>${l.desc}</p>
+        <div class="ab-text"><small>${REALM_TEXT[l.id].subtitle}</small><h4>${l.name}</h4><p>${REALM_TEXT[l.id].desc}</p>
           <div class="ab-mini"><span>${I.coin}<b>${l.startGold}</b> starting gold</span><span>${I.flag}<b>${TOTAL_WAVES}</b> waves</span><span>${I.heart}<b>${l.lives}</b> lives</span></div>
           <div class="ab-mini"><span>${I.skull}Guardian: <b>${ENEMIES[l.finale?.boss ?? 'boss'].name}</b></span></div>
           <div class="ab-cit"><img src="${pics[l.id]}" alt="${cit[0]}"/><div><small>Citadel</small><b>${cit[0]}</b><p>${cit[1]}</p></div></div>
@@ -211,4 +222,85 @@ export function renderAbout(g: Game, tab: 'enemies' | 'towers' | 'realms', icons
   body.className = 'ab-' + tab;
   body.innerHTML = html;
   body.scrollTop = 0;
+}
+
+/** The Controls dialog. */
+export function helpHtml() {
+  const row = (k: string, v: string) => `<div><kbd>${k}</kbd><span>${v}</span></div>`;
+  return `<h3>Controls</h3><div class="keys">
+      ${row('Left drag', 'Pan the camera')}${row('Right drag', 'Rotate the camera')}${row('Wheel', 'Zoom in and out')}${row('W A S D', 'Pan')}${row('Q / E', 'Rotate')}
+      ${row(`1 – ${TOWER_ORDER.length}`, 'Choose a tower to build')}${row('Shift + click', 'Build several in a row')}${row('U', 'Upgrade selected tower')}${row('X', 'Sell selected tower')}
+      ${row('T', 'Cycle targeting priority')}${row('C', 'Centre on selection')}${row('H', 'Reset the camera')}${row('Space', 'Call the next wave')}${row('F', 'Toggle 2× speed')}${row('P', 'Pause')}${row('Esc', 'Cancel / menu')}
+      </div><button class="mbtn small" data-act="close"><span>Done</span></button>`;
+}
+
+/** The Credits dialog. */
+export function creditsHtml() {
+  return `<h3>Credits</h3>
+      <div class="cred"><p><b>Aegis of Hayq</b><br/>A 3D tower defense for the browser</p>
+      <p><small>Design, code, models, effects and score</small><br/>Built with Claude</p>
+      <p><small>Rendering</small><br/>Three.js · WebGL</p>
+      <p><small>Audio</small><br/>Synthesised live with the Web Audio API</p>
+      <p><small>Typefaces</small><br/>Cinzel · EB Garamond</p>
+      <p class="fine">Every model, texture and sound in this game is generated as you play. The logo is the only picture it loads.</p></div>
+      <button class="mbtn small" data-act="close"><span>Close</span></button>`;
+}
+
+/** The Settings dialog, showing the current values. */
+export function settingsHtml(s: Game['settings']) {
+  const slider = (k: 'master' | 'sfx' | 'music', label: string, icon: string) =>
+    `<label class="sl">${icon}<span>${label}</span><input type="range" min="0" max="100" value="${Math.round(s[k] * 100)}" data-k="${k}"/><b>${Math.round(s[k] * 100)}</b></label>`;
+  const tog = (k: 'bloom' | 'cinematic' | 'dmgNumbers' | 'adaptive' | 'fps', label: string, sub: string) =>
+    `<button class="tog ${(k === 'adaptive' ? s.adaptive !== false : s[k]) ? 'on' : ''}" role="switch" aria-checked="${!!(k === 'adaptive' ? s.adaptive !== false : s[k])}" data-act="toggle" data-k="${k}"><div><span>${label}</span><small>${sub}</small></div><i></i></button>`;
+  return `<h3>Settings</h3>
+      <h5>Audio</h5>${slider('master', 'Master', I.speaker)}${slider('sfx', 'Effects', I.spark)}${slider('music', 'Music', I.note)}
+      <h5>Graphics</h5>
+      <div class="seg"><span>Shadows</span>${(['off', 'low', 'high'] as const).map((v) => `<button data-act="shadows" data-v="${v}" class="${s.shadows === v ? 'on' : ''}" aria-pressed="${s.shadows === v}">${v === 'low' ? 'Standard' : v === 'off' ? 'Off' : 'High'}</button>`).join('')}</div>
+      ${tog('bloom', 'Bloom glow', 'Soft glow on magic, fire and lightning')}
+      ${tog('adaptive', 'Adaptive resolution', 'Lowers render resolution when the frame rate drops')}
+      ${tog('fps', 'Frame-rate counter', 'Shows frames per second in the corner')}
+      <h5>Gameplay</h5>
+      ${tog('cinematic', 'Cinematic wave camera', 'Sweep to the portal when a boss arrives')}
+      ${tog('dmgNumbers', 'Damage numbers', 'Floating numbers on every hit')}
+      <button class="mbtn small" data-act="close"><span>Done</span></button>`;
+}
+
+/** The end of a Time Challenge. */
+export function trialEndHtml(g: Game) {
+  const st = g.stats, r = g.trialResult!;
+  const id = g.level.id, aim = nextMedal(id, r.time);
+  const stat = (l: string, v: string) => `<div><b>${v}</b><span>${l}</span></div>`;
+  const row = (m: Medal, t: number) => `<div class="tt-row ${r.time >= t ? 'on' : ''}">${medalTag(m)}<b>${clockText(t)}</b></div>`;
+  return `<div class="end ${r.medal ? 'won' : 'lost'}">
+    <div class="crest">${r.medal ? I.clock : I.skull}</div>
+    <h3>${r.medal ? 'A Stand to Remember' : 'The Citadel Has Fallen'}</h3>
+    <p class="sub">${g.level.name} held until wave ${g.wave}</p>
+    <div class="tt-time">${clockText(r.time)}${r.record ? '<em>New best</em>' : ''}</div>
+    <div class="tt-rows">${MEDALS.map((m, i) => row(m, TRIAL_TIMES[id][i])).join('')}</div>
+    <p class="sub">${aim ? `${Math.ceil(aim.at - r.time)} more seconds would earn ${aim.medal}.` : r.record ? 'Gold, and a new record. How much longer can you hold?' : `Your record stands at ${clockText(r.best!)}.`}</p>
+    <div class="endstats">${stat('Waves faced', String(g.wave))}${stat('Enemies slain', String(st.kills))}${stat('Gold earned', st.earned.toLocaleString())}${stat('Towers built', String(st.built))}${stat('Best time', clockText(g.trials[id]))}</div>
+    <div class="mrow"><button class="mbtn primary" data-act="restart">${I.restart}<span>Try Again</span></button>
+    <button class="mbtn" data-act="to-map">${I.flag}<span>World Map</span></button>
+    <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div></div>`;
+}
+
+/** Victory or defeat. */
+export function endHtml(g: Game) {
+  const won = g.phase === 'won', st = g.stats;
+  const stars = won ? g.stars : 0;
+  const stat = (l: string, v: string) => `<div><b>${v}</b><span>${l}</span></div>`;
+  // after a win on the classic road, the realm's crossroads is the first thing on offer
+  const offerX = won && !g.cross && !!LEVELS[g.levelIndex].cross;
+  return `<div class="end ${won ? 'won' : 'lost'}">
+    <div class="crest">${won ? I.crest : I.skull}</div>
+    <h3>${won ? 'Victory' : 'The Citadel Has Fallen'}</h3>
+    <p class="sub">${won ? `${g.level.name} is reclaimed. ${LEVELS.filter((l) => g.progress[l.id]).length} of ${LEVELS.length} territories are yours.` : `Overrun on wave ${g.wave} of ${g.totalWaves}. The horde marches on.`}</p>
+    ${won ? `<div class="stars big">${[1, 2, 3].map((n) => `<span class="${n <= stars ? 'on' : ''}" style="animation-delay:${n * 0.25}s">${I.star}</span>`).join('')}</div>` : ''}
+    <div class="endstats">${stat('Enemies slain', String(st.kills))}${stat('Gold earned', st.earned.toLocaleString())}${stat('Towers built', String(st.built))}${stat('Citadel health', `${g.lives}/${g.maxLives}`)}${stat('Battle time', clockText(st.time))}</div>
+    ${offerX ? `<p class="sub endx">Ready for more? <b>Crossroads</b> is this realm on a longer road with ${1 + LEVELS[g.levelIndex].cross!.forks.length} ways to the citadel. Or march on to the next realm.</p>` : ''}
+    ${offerX ? `<div class="mrow xrow"><button class="mbtn primary" data-act="cross">${I.flag}<span>Play Crossroads</span></button></div>` : ''}
+    <div class="mrow">      ${won && g.levelIndex < LEVELS.length - 1 ? `<button class="mbtn ${offerX ? '' : 'primary'}" data-act="next">${I.sword}<span>Next Realm</span></button>` : ''}
+    <button class="mbtn ${won && (offerX || g.levelIndex < LEVELS.length - 1) ? '' : 'primary'}" data-act="restart">${I.restart}<span>${won ? 'Play Again' : 'Try Again'}</span></button>
+    ${won ? `<button class="mbtn" data-act="to-map">${I.flag}<span>World Map</span></button>` : ''}
+    <button class="mbtn" data-act="quit">${I.back}<span>Main Menu</span></button></div></div>`;
 }

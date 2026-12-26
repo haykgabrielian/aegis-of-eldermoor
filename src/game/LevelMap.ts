@@ -12,6 +12,8 @@ export interface Pad {
   x: number;
   y: number;
   z: number;
+  /** How far the spot stands above the ground, on a platform. */
+  lift?: number;
   /** Occupying tower (typed loosely to avoid a circular import). */
   tower: unknown | null;
 }
@@ -27,6 +29,11 @@ export interface Route { name: string; px: Float32Array; pz: Float32Array; ph: F
 
 export const ROAD_HALF = 2.2;
 export const WATER_Y = 0;
+
+/** The wrecked Ark: a hull lying along x with its stern at x1, bow at x0, and its floor h above the water. */
+export const ARK = { x0: -33, x1: 29, half: 6.8, h: 8.5 };
+/** Half the hull's width at a station along it. */
+export const arkBeam = (x: number) => ARK.half * Math.sqrt(1 - clamp((-12 - x) / (-12 - ARK.x0), 0, 1) ** 2) * (1 - 0.14 * clamp((x - 16) / 13, 0, 1) ** 2);
 
 /**
  * Pure level data: the sampled road, river, build pads and the analytic
@@ -101,6 +108,8 @@ export class LevelMap {
       i0 = Math.max(0, i0 - 8);
       i1 = Math.min(r.n - 1, i1 + 8);
       for (let i = 0; i < r.n; i++) if (i < i0 || i > i1) r.ph[i] = main.ph[at[i]];
+      // on the peak a fork climbs evenly between the two places it joins
+      if (def.biome === 'storm') for (let i = i0; i <= i1; i++) r.ph[i] = lerp(main.ph[at[i0]], main.ph[at[i1]], (i - i0) / (i1 - i0));
       // ease the fork's own heights into the main road's at both ends, so the junctions are level
       for (let k = 0; k < 16; k++) {
         const w = k / 16;
@@ -146,9 +155,11 @@ export class LevelMap {
 
   /** Road heights: follow the smoothed macro terrain, hump over rivers. */
   private heights(R: { px: Float32Array; pz: Float32Array; ph: Float32Array; n: number }) {
-    const raw = new Float32Array(R.n);
+    const raw = new Float32Array(R.n), climbs = this.def.biome === 'storm';
     for (let i = 0; i < R.n; i++) {
       const dR = this.distToRiver(R.px[i], R.pz[i]);
+      // the peak realm: a steady climb from portal to summit, and a rope bridge that sags over its gorge
+      if (climbs) { raw[i] = lerp(6, 20, smoothstep(0.02, 0.98, i / (R.n - 1))) - 0.7 * (1 - smoothstep(0, 9, dR)); continue; }
       raw[i] = Math.max(1.0, this.macro(R.px[i], R.pz[i], dR)) + 1.25 * (1 - smoothstep(2.5, 9, dR));
     }
     let a = raw, b = new Float32Array(R.n);
@@ -171,7 +182,28 @@ export class LevelMap {
     // the gorge realm: high banks that keep rising away from the water
     if (this.def.biome === 'forest') return 4.4 + 3.2 * this.noise.fbm(x * 0.018, z * 0.018, 3) + 2.4 * smoothstep(18, 55, dR);
     const m = 1.2 + 5.6 * this.noise.fbm(x * 0.018, z * 0.018, 3);
+    // the shoulder of the mountain the Ark came to rest on
+    if (this.def.biome === 'ark') return lerp(ARK.h, lerp(0.8, m + 0.6, smoothstep(5, 22, dR)), smoothstep(4, 34, this.arkGap(x, z)));
     return lerp(0.6, m, smoothstep(5, 22, dR));
+  }
+
+  /** The peak realm's hillside: every point takes the height of the road nearest to it, so each turn of the road is a terrace. */
+  private hillside(x: number, z: number): number {
+    let s = 0, w = 0;
+    for (const R of this.routes)
+      for (let i = R.i0; i <= R.i1; i += 6) {
+        const dx = x - R.px[i], dz = z - R.pz[i], d = dx * dx + dz * dz + 3, k = 1 / (d * d * d * d * d);
+        s += k * R.ph[i];
+        w += k;
+      }
+    return s / w;
+  }
+
+  /** Distance outside the Ark's hull, 0 or less inside it; far away in every other realm. */
+  arkGap(x: number, z: number): number {
+    if (this.def.biome !== 'ark') return 1e9;
+    const dx = Math.max(x - ARK.x1, ARK.x0 - x), dz = Math.abs(z) - arkBeam(x);
+    return dx > 0 ? Math.hypot(dx, Math.max(0, dz)) : dz;
   }
 
   distToRiver(x: number, z: number): number {
@@ -229,6 +261,25 @@ export class LevelMap {
     else if (biome === 'jungle') h += (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 2.2;
     else if (biome === 'graveyard') h = h * 0.6 + 0.5 + (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.2;
     else if (biome === 'volcano') h += (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.7 + ridge * ridge * ridge * 4.5 * smoothstep(9, 24, dP) * smoothstep(7, 20, dR);
+    // low rolling farmland, with one round hill in the crook of the road
+    else if (biome === 'orchard') h = h * 0.75 + 0.7 + (nz.fbm(x * 0.07, z * 0.07, 3) - 0.5) * 1.3 + 2.6 * (1 - smoothstep(4, 17, Math.hypot(x - 2, z - 12))) * smoothstep(5, 13, dP);
+    // one great peak: terraces inside the spiral, cliffs falling away outside it, a spire behind the citadel
+    else if (biome === 'storm') {
+      const c = this.castle, ux = -Math.sin(c.yaw), uz = -Math.cos(c.yaw);
+      const out = smoothstep(10.5, 19, dP + (nz.n2(x * 0.13, z * 0.13) - 0.5) * 4) * smoothstep(44, 54, Math.hypot(x - c.x, z - c.z));
+      const crag = nz.fbm(x * 0.09, z * 0.09, 3);
+      // slate breaks into ledges: the ground away from the road steps up and down in shelves
+      const slab = nz.fbm(x * 0.055 + z * 0.03 + 60, z * 0.055 - x * 0.03, 3) * 9, shelf = Math.floor(slab) + smoothstep(0.7, 1, slab - Math.floor(slab));
+      h = lerp(this.hillside(x, z) + (crag - 0.5) * 1.2 + (shelf - 4.3) * 1.15 * smoothstep(7.5, 12, dP), 1.4 + h * 0.35 + ridge * ridge * ridge * 7 * smoothstep(20, 34, dP), out);
+      h += (15 + crag * 9) * (1 - smoothstep(0, 13, Math.hypot(x - c.x - ux * 22, z - c.z - uz * 22) + (crag - 0.5) * 6)) * smoothstep(6, 13, dP);
+    }
+    // green slopes round the Ark, with flood water left standing in the hollows further down
+    else if (biome === 'ark') {
+      const gap = this.arkGap(x, z);
+      h += ((nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 2.4 + ridge * ridge * ridge * 3 * smoothstep(9, 24, dP)) * smoothstep(1, 12, gap);
+      const pool = smoothstep(0.52, 0.6, nz.fbm(x * 0.036 + 70, z * 0.036 + 30, 2)) * smoothstep(10.5, 16, dP) * smoothstep(12, 20, gap) * smoothstep(20, 28, Math.hypot(x - this.castle.x, z - this.castle.z));
+      h = lerp(h, -1.7, pool);
+    }
     // woods on both banks of a river gorge with sheer sides
     else if (biome === 'forest') h = lerp(-0.6, h + (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.8, smoothstep(5.5, 10.5, dR));
     // gorge: flat floor around the road, stepped walls up to a mesa
@@ -242,17 +293,23 @@ export class LevelMap {
     // islands in an open sea: land hugs the road, swelling into isles and thinning to sand spits
     else if (biome === 'coast' || biome === 'salt') {
       const salt = biome === 'salt'; // a low, narrow causeway instead of isles
-      h = h * (salt ? 0.22 : 0.4) + 1.3 + (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * (salt ? 0.7 : 1.2);
-      const w = (salt ? 6 : 9) + (salt ? 7 : 15) * smoothstep(0.38, 0.6, nz.fbm(x * 0.022 + 11, z * 0.022 + 5, 2));
-      const land = Math.max(1 - smoothstep(w, w + 7, dP + (nz.n2(x * 0.12, z * 0.12) - 0.5) * 6), smoothstep(salt ? 0.6 : 0.66, salt ? 0.68 : 0.72, nz.fbm(x * (salt ? 0.045 : 0.028) + 40, z * (salt ? 0.045 : 0.028) + 9, 2)) * smoothstep(salt ? 22 : 30, salt ? 30 : 40, dP));
-      h = lerp(-3, h, land);
+      h = h * (salt ? 0.22 : 0.4) + (salt ? 1.3 : 1.45) + (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * (salt ? 0.7 : 1.2);
+      const w = (salt ? 6 : 8) + (salt ? 7 : 15) * smoothstep(0.38, 0.6, nz.fbm(x * 0.022 + 11, z * 0.022 + 5, 2));
+      const out = dP + (nz.n2(x * 0.12, z * 0.12) - 0.5) * 6 - w, f = nz.fbm(x * (salt ? 0.045 : 0.028) + 40, z * (salt ? 0.045 : 0.028) + 9, 2);
+      if (salt) h = lerp(-3, h, Math.max(1 - smoothstep(0, 7, out), smoothstep(0.6, 0.68, f) * smoothstep(22, 30, dP)));
+      else {
+        // broad beaches: the green ends on a flat strand, which slides under a wide shallow lagoon
+        const t = Math.min(out, (0.7 - f) * 110 + 24 * (1 - smoothstep(30, 40, dP)));
+        h = lerp(lerp(h, 0.55, smoothstep(-3, 2.5, t)), -3, smoothstep(2.5, 17, t));
+      }
     }
     // crags rising between the switchbacks (stalagmite ridges underground)
     else h += (nz.fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.7 + ridge * ridge * ridge * 9 * smoothstep(8, 22, dP) * smoothstep(7, 20, dR);
 
     const r = Math.hypot(x, z);
-    const peaks = biome === 'mountain' || biome === 'cave';
-    const mt = biome === 'sky' || biome === 'void' || biome === 'coast' || biome === 'salt' ? 0 : smoothstep(peaks ? 70 : 82, peaks ? 112 : 124, r);
+    const peaks = biome === 'mountain' || biome === 'cave' || biome === 'storm';
+    // in the newest realms the ring stands behind the furthest point the camera can back off to (EYE_R), so no peak gets in front of it
+    const mt = biome === 'sky' || biome === 'void' || biome === 'coast' || biome === 'salt' ? 0 : biome === 'storm' || biome === 'ark' ? smoothstep(126, 152, r) : smoothstep(peaks ? 70 : 82, peaks ? 112 : 124, r);
     if (mt > 0) h += mt * mt * ((peaks ? 30 : 18) + (peaks ? 46 : 34) * nz.fbm(x * 0.035 + 7, z * 0.035 + 3, 3)) * smoothstep(4, 30, dR);
 
     // the salt lake lies in a bowl of low dry hills
@@ -272,13 +329,14 @@ export class LevelMap {
       const dx = x - p.x, dz = z - p.z;
       if (dx > 4.8 || dx < -4.8 || dz > 4.8 || dz < -4.8) continue;
       const d = Math.hypot(dx, dz);
-      if (d < 4.8) h = lerp(p.y, h, smoothstep(2.4, 4.8, d));
+      if (d < 4.8) h = lerp(p.y - (p.lift ?? 0), h, smoothstep(2.4, 4.8, d));
     }
 
     h = lerp(-2.4, h, smoothstep(2.0, 6.6, dR));
 
     this.tH = h;
-    this.tDP = dP;
+    // scenery keeps clear of whatever counts as road, and the inside of the Ark does
+    this.tDP = Math.min(dP, 2.8 + Math.max(0, this.arkGap(x, z)));
     this.tDR = dR;
     this.tIdx = idx;
     return h;
@@ -328,6 +386,7 @@ export class LevelMap {
       if (this.distToRiver(x, z) < 9.5) return false;
       if (Math.hypot(x - c.x, z - c.z) < 15.5) return false;
       if (Math.hypot(x - s.x, z - s.z) < 9) return false;
+      if (this.arkGap(x, z) < 3.4) return false;
       return !this.pads.some((p) => Math.hypot(p.x - x, p.z - z) < gap);
     };
     /** Length of road within typical tower reach of a point. */
@@ -378,6 +437,12 @@ export class LevelMap {
         }
       }
     });
+    // the hull keeps ordinary spots away from the road inside it, so three stand along each side of it,
+    // on platforms high enough to shoot over the planking
+    if (this.def.biome === 'ark') for (const x of [21, 10.5, 0]) for (const side of [1, -1]) if (ok(x, side * 10.8, 6.5)) {
+      add(x, side * 10.8);
+      this.pads[this.pads.length - 1].lift = 1; // the real height is set below, with the ground's
+    }
     const firstSky = this.pads.length;
     // 3. Sky watch: flyers ignore the road and cross straight from portal to citadel, so make
     //    sure that line has build spots within reach even where the road swings wide of it.
@@ -400,7 +465,7 @@ export class LevelMap {
     for (let cut = Math.max(Math.round(this.pads.length * PAD_CUT), this.pads.length - MAX_PADS); cut > 0; cut--) {
       let worst = -1, worstD = Infinity;
       for (let i = firstOrdinary; i < firstSky; i++) {
-        if (!keep[i]) continue;
+        if (!keep[i] || this.pads[i].lift) continue;
         let near = Infinity;
         for (let j = 0; j < this.pads.length; j++) {
           if (j === i || !keep[j]) continue;
@@ -419,8 +484,11 @@ export class LevelMap {
     // Heights are sampled before pads influence the terrain, then pads flatten it.
     const saved = this.pads.splice(0);
     // on the isles a spot that falls in the sea becomes a sandbank, never a tower under water
-    const dry = this.def.biome === 'coast' || this.def.biome === 'salt' ? 1.1 : -99;
-    for (const p of saved) p.y = Math.max(dry, this.terrain(p.x, p.z) + 0.05);
+    const dry = this.def.biome === 'coast' || this.def.biome === 'salt' || this.def.biome === 'ark' ? 1.1 : -99;
+    for (const p of saved) {
+      p.y = Math.max(dry, this.terrain(p.x, p.z) + 0.05);
+      if (p.lift) { p.lift = ARK.h + 7 - p.y; p.y += p.lift; }
+    }
     this.pads.push(...saved);
   }
 }

@@ -732,7 +732,7 @@ export class Game {
       if (occupied !== null && !!p.tower !== occupied) continue;
       const tall = p.tower ? (p.tower as Tower).model.height : 0;
       // test a few spheres up the tower so clicking anywhere on it works
-      for (let h = 0.4; h <= Math.max(0.4, tall); h += 1.6) {
+      for (let h = 0.4 - (p.lift ?? 0); h <= Math.max(0.4, tall); h += 1.6) {
         this._s.center.set(p.x, p.y + h, p.z);
         this._s.radius = p.tower ? 1.7 : 2.3;
         if (ray.intersectsSphere(this._s)) {
@@ -914,6 +914,8 @@ export class Game {
     if (!this.paused) for (let i = 0; i < this.speed; i++) this.sim(dt);
     WIND.amp.value = REDUCED_MOTION.matches ? 0 : 1;
     this.env.update(this.realTime, dt);
+    this.world.flash(this.env.flash, this.level.palette);
+    if (this.env.thunder) { this.env.thunder = false; this.audio.play('thunder'); }
     this.enemies.render(this.time, this.selectedEnemy);
     if (this.towerBatch.dirty) this.towerBatch.rebuild(this.towers);
 

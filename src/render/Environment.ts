@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LevelMap, ROAD_HALF, WATER_Y } from '../game/LevelMap';
+import { SCENERY, type Item } from './sceneryKit';
 import type { Palette } from '../config/levels';
 import { Model, MAT, SWAY, SWAY_DEPTH, WIND, disposeTree, glowMat } from './geo';
 import { SHADOW_HALF, sunAxes } from './World';
@@ -13,6 +14,8 @@ const _c2 = new THREE.Color(), _c3 = new THREE.Color();
 
 /** Width of the terrain mesh, and its vertices along each side. */
 const GROUND = 310, GROUND_N = 237;
+/** Slant of the orchard rows. */
+const ROW_A = 0.35, ROW_C = Math.cos(ROW_A), ROW_S = Math.sin(ROW_A);
 
 /** Tiling pattern for the salt lake. Red: distance to the nearest crack between salt plates. Green: soft noise. */
 function saltTexture() {
@@ -55,6 +58,16 @@ export class Environment {
   readonly gatePos = new THREE.Vector3();
   readonly castleTop = new THREE.Vector3();
   private flags: THREE.Mesh[] = [];
+  /** Orchard windmills, and their turning sails. */
+  private mills: THREE.Vector3[] = [];
+  private sails: THREE.Mesh[] = [];
+  /** Movement a realm's own scenery asks for. */
+  readonly movers: ((time: number) => void)[] = [];
+  /** Distant lightning, 0-1, and a one-off signal that its thunder is due. Storm realm only. */
+  flash = 0;
+  thunder = false;
+  private flashT = 6;
+  private skyBolt: THREE.Mesh | null = null;
   private flames!: THREE.InstancedMesh;
   private padRings!: THREE.InstancedMesh;
   private waterTime = { value: 0 };
@@ -80,7 +93,9 @@ export class Environment {
     this.buildPads();
     this.buildVegetation();
     this.buildFences();
-    this.buildRuins();
+    if (map.def.biome === 'orchard') this.buildMills();
+    else if (map.def.biome !== 'coast') this.buildRuins();
+    if (map.def.biome === 'storm') this.buildFalls();
     this.buildCastle();
     this.buildPortal();
     this.buildTorches();
@@ -108,7 +123,7 @@ export class Environment {
     const col = new Float32Array(pos.count * 3);
     const gA = new THREE.Color(pal.grassA), gB = new THREE.Color(pal.grassB), dirt = new THREE.Color(pal.dirt), rock = new THREE.Color(pal.rock);
     const sand = new THREE.Color(pal.sand), snow = new THREE.Color(pal.snow), road = new THREE.Color(pal.road);
-    const nz = map.noise;
+    const nz = map.noise, isles = map.def.biome === 'coast';
     for (let iz = 0; iz < N; iz++) {
       for (let ix = 0; ix < N; ix++) {
         const i = iz * N + ix;
@@ -122,8 +137,10 @@ export class Environment {
         _c.multiplyScalar(map.def.biome === 'desert' ? 0.92 + n2 * 0.12 + 0.045 * Math.sin(x * 0.9 + z * 0.55 + n1 * 9) : 0.92 + n2 * 0.16);
         _c.lerp(rock, map.def.biome === 'desert' ? smoothstep(0.75, 1.3, slope) : smoothstep(0.55, 1.1, slope));
         _c.lerp(rock, smoothstep(9, 18, h) * 0.8);
+        // bands of darker and lighter slate across the cliffs
+        if (map.def.biome === 'storm') _c.multiplyScalar(1 + smoothstep(0.4, 0.9, slope) * (0.2 * Math.sin(h * 2.3 + n1 * 7) - 0.12));
         _c.lerp(snow, smoothstep(pal.snowLine, pal.snowLine + 9, h + n1 * 6) * (1 - smoothstep(1.2, 2.2, slope) * 0.6));
-        _c.lerp(sand, smoothstep(0.9, 0.1, h));
+        _c.lerp(sand, isles ? smoothstep(1.5, 0.95, h + (n2 - 0.5) * 0.3) : smoothstep(0.9, 0.1, h));
         if (h < -0.4) _c.multiplyScalar(0.7);
         const dP = dps[i];
         if (dP < 5.2) {
@@ -170,7 +187,7 @@ export class Environment {
   }
 
   /** Darkens the ground around something standing on it: by `k` out to `r0`, fading to nothing at `r1`. */
-  private shadeGround(x: number, z: number, r0: number, r1: number, k: number) {
+  shadeGround(x: number, z: number, r0: number, r1: number, k: number) {
     const N = GROUND_N, cell = GROUND / (N - 1), ao = this.groundAO, half = GROUND / 2;
     const i0 = Math.max(0, Math.ceil((x - r1 + half) / cell)), i1 = Math.min(N - 1, Math.floor((x + r1 + half) / cell));
     const j0 = Math.max(0, Math.ceil((z - r1 + half) / cell)), j1 = Math.min(N - 1, Math.floor((z + r1 + half) / cell));
@@ -178,6 +195,19 @@ export class Environment {
       for (let i = i0; i <= i1; i++) {
         const f = 1 - k * (1 - smoothstep(r0, r1, Math.hypot(i * cell - half - x, j * cell - half - z)));
         if (f < ao[j * N + i]) ao[j * N + i] = f;
+      }
+  }
+  /** A drift of fallen petals on the grass under a tree. */
+  private strewPetals(x: number, z: number, rad: number) {
+    const N = GROUND_N, cell = GROUND / (N - 1), half = GROUND / 2, c = this.groundCol.array as Float32Array;
+    _c.setHex(this.pal.leafB).multiplyScalar(1.08);
+    for (let j = Math.ceil((z - rad + half) / cell); j <= (z + rad + half) / cell; j++)
+      for (let i = Math.ceil((x - rad + half) / cell); i <= (x + rad + half) / cell; i++) {
+        // patchy and nearly solid: an even half-mix of pink and green would only turn grey
+        const gx = i * cell - half, gz = j * cell - half;
+        const k = 0.85 * smoothstep(0.35, 0.6, 1.25 - Math.hypot(gx - x, gz - z) / rad - this.map.noise.n2(gx * 0.9, gz * 0.9) * 0.5), q = (j * N + i) * 3;
+        if (i < 0 || j < 0 || i >= N || j >= N || k <= 0) continue;
+        c[q] = lerp(c[q], _c.r, k); c[q + 1] = lerp(c[q + 1], _c.g, k); c[q + 2] = lerp(c[q + 2], _c.b, k);
       }
   }
   /** Bakes the contact shading into the terrain colours once everything is placed. */
@@ -281,11 +311,11 @@ export class Environment {
       mat.emissive.setHex(astral ? 0x7a4aff : 0xc8d4f0);
       mat.emissiveIntensity = astral ? 1.0 : 0.22;
     }
-    const time = this.waterTime, shore = this.shoreTex, salt = this.map.def.biome === 'salt', sea = salt || this.map.def.biome === 'coast', foam = sea ? 0.85 : 0.6;
+    const time = this.waterTime, shore = this.shoreTex, salt = this.map.def.biome === 'salt', sea = salt || this.map.def.biome === 'coast', isles = sea && !salt, foam = sea ? 0.85 : 0.6;
     if (salt) this.saltTex = saltTexture();
     const crust = this.saltTex;
     // the shader text below depends on these, which the function's own source does not show
-    mat.customProgramCacheKey = () => `water-${lava}-${clouds}-${astral}-${foam}-${salt}`;
+    mat.customProgramCacheKey = () => `water-${lava}-${clouds}-${astral}-${foam}-${salt}-${isles}`;
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = time;
       sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
@@ -303,6 +333,22 @@ export class Environment {
           `#include <color_fragment>
            float gh = texture2D(uShore, (vShore / ${GROUND.toFixed(1)} + 0.5) * ${((GROUND_N - 1) / GROUND_N).toFixed(6)} + ${(0.5 / GROUND_N).toFixed(6)}).r * 6.0 - 4.0;
            float near = smoothstep(-1.5, -0.1, gh) * step(max(abs(vShore.x), abs(vShore.y)), ${(GROUND / 2 - 1).toFixed(1)});
+${isles ? `
+           // lagoon: pale turquoise over the sandbanks, through aqua to deep blue, with reefs and nets of light in the shallows
+           float inMap = step(max(abs(vShore.x), abs(vShore.y)), 153.0);
+           float deep = mix(-3.0, gh, inMap);
+           vec2 q = vShore * 0.11;
+           float n = sin(q.x + 1.7 * sin(q.y * 0.8)) * sin(q.y * 1.2 + 1.7 * sin(q.x * 0.7 + 2.0));
+           float n2 = sin(vShore.x * 0.61 + 1.3 * sin(vShore.y * 0.47)) * sin(vShore.y * 0.67 + 1.3 * sin(vShore.x * 0.53));
+           float d = deep + n * 0.45;
+           vec3 aqua = diffuseColor.rgb;
+           diffuseColor.rgb = mix(vec3(0.006, 0.21, 0.42) * (1.0 + 0.14 * n), aqua, smoothstep(-3.0, -1.7, d));
+           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.78, 0.72), smoothstep(-1.9, -0.5, d));
+           float reef = smoothstep(0.22, 0.5, n2 + n * 0.35) * smoothstep(-2.7, -2.0, deep) * smoothstep(-0.7, -1.3, deep);
+           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.24, 0.27), reef * 0.6);
+           vec2 c = vShore * 1.1 + vec2(sin(vShore.y * 0.9 + uTime * 0.7), cos(vShore.x * 0.8 - uTime * 0.6)) * 0.8;
+           float net = pow(1.0 - abs(sin(c.x) * sin(c.y)), 7.0);
+           diffuseColor.rgb += 0.13 * net * smoothstep(-2.4, -0.8, deep) * inMap;` : ''}
 ${salt ? `
            // salt lake: deep teal, rose shallows, and sheets of white crust cracked into plates
            float big = texture2D(uSalt, vShore * 0.0052 + 0.13).g, mid = texture2D(uSalt, vShore * 0.019 + uTime * 0.0006).g;
@@ -358,7 +404,7 @@ ${salt ? `
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = WATER_Y;
     if (clouds) mesh.scale.setScalar(5);
-    if (sea) { mesh.scale.set(3, 3, 1); this.buildWreck(); }
+    if (sea) mesh.scale.set(3, 3, 1);
     mesh.receiveShadow = !lava;
     this.group.add(mesh);
   }
@@ -371,6 +417,30 @@ ${salt ? `
     for (const span of map.bridges) {
       const rt = span.r, i0 = Math.max(0, span.i0 - 5), i1 = Math.min(map.routes[rt].n - 1, span.i1 + 5);
       let k = 0;
+      if (map.def.biome === 'storm' || map.def.biome === 'ark') {
+        // rope bridge: loose planks on two cables, hung between timber posts
+        for (let i = i0; i < i1; i += 2, k++) {
+          const yaw = map.pathPos(i * map.step, 0, a, rt);
+          map.pathPos(Math.min(i + 2, i1) * map.step, 0, b, rt);
+          const tx = Math.sin(yaw), tz = Math.cos(yaw), len = a.distanceTo(b) + 0.08, tilt = -Math.atan2(b.y - a.y, len);
+          m.box(4.8, 0.2, 0.97, k % 3 ? WOOD : WOOD_D, { p: [a.x, a.y + 0.13, a.z], r: [0, yaw + ((k * 7) % 5 - 2) * 0.02, 0], shade: 0.1 });
+          const f = (i - i0) / (i1 - i0), lift = 0.95 + 1.0 * Math.pow(Math.abs(f * 2 - 1), 2.2);
+          for (const side of [-1, 1]) {
+            const ox = tz * side * 2.4, oz = -tx * side * 2.4, cx = (a.x + b.x) / 2 + ox, cy = (a.y + b.y) / 2, cz = (a.z + b.z) / 2 + oz;
+            m.box(0.13, 0.13, len + 0.12, 0xb59a6a, { p: [cx, cy + lift, cz], r: [tilt, yaw, 0], shade: 0 }).box(0.16, 0.16, len, 0x7a6644, { p: [cx, cy - 0.12, cz], r: [tilt, yaw, 0], shade: 0 });
+            m.box(0.07, lift, 0.07, 0xb59a6a, { p: [a.x + ox, a.y + lift / 2, a.z + oz], shade: 0 });
+          }
+        }
+        for (const i of [i0, i1]) {
+          const yaw = map.pathPos(i * map.step, 0, a, rt), tx = Math.sin(yaw), tz = Math.cos(yaw);
+          for (const side of [-1, 1]) {
+            const x = a.x + tz * side * 2.6, z = a.z - tx * side * 2.6;
+            m.cyl(0.24, 0.32, 3.6, 6, WOOD_D, { p: [x, a.y + 0.7, z] }).cyl(0.36, 0.36, 0.2, 6, 0xb59a6a, { p: [x, a.y + 1.9, z], shade: 0 });
+            this.torches.push(new THREE.Vector3(x, a.y + 2.75, z));
+          }
+        }
+        continue;
+      }
       for (let i = i0; i < i1; i += 2, k++) {
         const yaw = map.pathPos(i * map.step, 0, a, rt);
         map.pathPos(Math.min(i + 2, i1) * map.step, 0, b, rt);
@@ -449,29 +519,6 @@ ${salt ? `
   }
 
   // ------------------------------------------------------------- vegetation
-  /** A wrecked ship aground in the shallows of an open sea or salt lake. */
-  private buildWreck() {
-    const map = this.map;
-    for (let k = 0; k < 60; k++) {
-      const a = k * 2.4, rad = 30 + k * 0.6, x = Math.cos(a) * rad, z = Math.sin(a) * rad;
-      if (map.terrain(x, z) > -2.7 || map.tDP < 24 || map.tDP > 40) continue;
-      const m = new Model()
-        .box(2.8, 1.8, 8, WOOD_D, { p: [0, 0.3, 0], r: [0, 0, 0.42] })
-        .cone(1.5, 2.6, 4, WOOD_D, { p: [0, 0.3, 5.2], r: [Math.PI / 2, 0, 0.42] })
-        .box(3.0, 0.2, 8.2, WOOD, { p: [-0.35, 1.15, 0], r: [0, 0, 0.42] })
-        .cyl(0.16, 0.22, 7, 5, WOOD, { p: [-1.6, 4.2, 0.5], r: [0, 0, 0.42] })
-        .box(4.2, 0.14, 0.14, WOOD, { p: [-2.4, 6.0, 0.5], r: [0, 0, 0.42] })
-        .box(3.4, 2.4, 0.06, 0xd8d0bc, { p: [-1.9, 4.9, 0.5], r: [0, 0, 0.42], shade: 0.2 })
-        .box(1.5, 1.0, 0.05, 0x1c1c22, { p: [-3.3, 7.4, 0.5], r: [0, 0, 0.42], shade: 0 });
-      const mesh = new THREE.Mesh(m.build(), MAT);
-      mesh.position.set(x, WATER_Y - 0.3, z);
-      mesh.rotation.y = a;
-      mesh.castShadow = true;
-      this.group.add(mesh);
-      return;
-    }
-  }
-
   private buildVegetation() {
     const map = this.map, pal = this.pal, r = this.rand;
     // palm: curved trunk with drooping fronds
@@ -570,9 +617,32 @@ ${salt ? `
       .cyl(0.09, 0.16, 1.3, 4, pal.trunk, { p: [0, 0.6, 0], r: [0, 0, 0.15] })
       .ball(0.85, pal.leafA, { p: [-0.1, 1.7, 0], s: [1.2, 0.75, 1.1] }, 0)
       .ball(0.6, pal.leafB, { p: [0.55, 1.95, 0.2], s: [1.1, 0.8, 1] }, 0);
+    // orchards: a low, spreading fruit tree in flower, and a tall poplar for the lanes between
+    const blossom = new Model()
+      .cyl(0.17, 0.3, 1.3, 5, pal.trunk, { p: [0, 0.65, 0] })
+      .cyl(0.09, 0.14, 1.1, 4, pal.trunk, { p: [0.4, 1.6, 0.1], r: [0.1, 0, -0.7] })
+      .cyl(0.09, 0.14, 1.1, 4, pal.trunk, { p: [-0.4, 1.6, -0.1], r: [-0.1, 0, 0.7] })
+      .ball(1.2, pal.leafA, { p: [0, 2.75, 0], s: [1.1, 0.78, 1.1] }, 0)
+      .ball(0.95, pal.leafB, { p: [0.95, 2.3, 0.4], s: [1.05, 0.8, 1.05], glow: 1.05 }, 0)
+      .ball(0.95, pal.leafA, { p: [-0.9, 2.35, -0.4], s: [1.05, 0.8, 1.05], glow: 0.94 }, 0)
+      .ball(0.75, pal.leafB, { p: [-0.25, 2.3, 0.95], s: [1.05, 0.8, 1] }, 0);
+    const poplar = new Model()
+      .cyl(0.12, 0.2, 1.2, 5, pal.trunk, { p: [0, 0.6, 0] })
+      .ball(0.8, pal.pine, { p: [0, 2.5, 0], s: [1, 2.1, 1] }, 0)
+      .ball(0.6, pal.pine, { p: [0.05, 4.3, 0], s: [1, 2.0, 1], glow: 1.12 }, 0);
+    // storm peaks: a narrow, dark spruce
+    const spruce = new Model()
+      .cyl(0.14, 0.24, 1.2, 5, pal.trunk, { p: [0, 0.6, 0] })
+      .cone(1.25, 2.2, 6, pal.pine, { p: [0, 1.9, 0] }).cone(0.95, 2.0, 6, pal.pine, { p: [0, 3.1, 0], glow: 1.12 }).cone(0.6, 1.7, 6, pal.pine, { p: [0, 4.3, 0], glow: 1.25 });
+    // mountain cedar in flat green tiers, and a silvery olive
+    const cedar = new Model().cyl(0.16, 0.34, 3.6, 5, pal.trunk, { p: [0, 1.8, 0] });
+    for (let k = 0; k < 4; k++) cedar.cone(2.0 - k * 0.42, 0.75, 7, pal.pine, { p: [k % 2 ? 0.22 : -0.18, 1.9 + k * 0.85, k % 2 ? -0.12 : 0.15], r: [0, k, 0], glow: 0.95 + k * 0.1, shade: 0.4 });
+    const olive = new Model()
+      .cyl(0.16, 0.34, 1.3, 5, pal.trunk, { p: [0, 0.6, 0], r: [0, 0, 0.16] }).cyl(0.09, 0.15, 0.9, 4, pal.trunk, { p: [0.25, 1.5, 0], r: [0, 0, -0.6] })
+      .ball(1.0, pal.leafA, { p: [-0.25, 2.2, 0], s: [1.1, 0.75, 1] }, 0).ball(0.8, pal.leafB, { p: [0.7, 2.1, 0.25], s: [1.05, 0.75, 1], glow: 1.05 }, 0).ball(0.6, pal.leafB, { p: [0.1, 2.75, -0.2], s: [1, 0.7, 1], glow: 1.1 }, 0);
     const biome = map.def.biome;
-    const pine = { desert: palm, jungle: canopy, mountain: fir, canyon: cactus, graveyard: dead, sky: canopy, volcano: dead, void: crystal, cave: shroom, coast: palm, forest: maple, salt: pillar }[biome];
-    const leaf = { desert: cactus, jungle: palm, mountain: snag, canyon: cactus, graveyard: willow, sky: fir, volcano: dead, void: crystal, cave: crystal, coast: canopy, forest: birch, salt: tamarisk }[biome];
+    const pine = { desert: palm, jungle: canopy, mountain: fir, canyon: cactus, graveyard: dead, sky: canopy, volcano: dead, void: crystal, cave: shroom, coast: palm, forest: maple, salt: pillar, orchard: blossom, storm: spruce, ark: cedar }[biome];
+    const leaf = { desert: cactus, jungle: palm, mountain: snag, canyon: cactus, graveyard: willow, sky: fir, volcano: dead, void: crystal, cave: crystal, coast: palm, forest: birch, salt: tamarisk, orchard: poplar, storm: snag, ark: olive }[biome];
     const bush = new Model()
       .ball(0.6, pal.bush, { p: [0, 0.35, 0], s: [1, 0.8, 1] }, 0)
       .ball(0.42, pal.bush, { p: [0.45, 0.28, 0.2], glow: 1.15 }, 0)
@@ -589,7 +659,6 @@ ${salt ? `
         .add(new THREE.DodecahedronGeometry(1, 0), pal.rock, { s: [1, 0.72, 0.85], p: [0, 0.3, 0] })
         .add(new THREE.DodecahedronGeometry(0.55, 0), pal.rock, { s: [1, 0.8, 1], p: [0.8, 0.15, 0.4], r: [0.4, 1, 0], glow: 1.15 });
 
-    type Item = { x: number; y: number; z: number; s: number; rot: number; tint: number };
     const pines: Item[] = [], leaves: Item[] = [], bushes: Item[] = [], rocks: Item[] = [];
     const padDist = (x: number, z: number) => {
       let d = 1e9;
@@ -602,10 +671,22 @@ ${salt ? `
       if (Math.hypot(x - map.castle.x, z - map.castle.z) < 21) return -99;
       if (Math.hypot(x - map.spawn.x, z - map.spawn.z) < 9) return -99;
       if (padDist(x, z) < pad) return -99;
+      if (this.mills.some((m) => Math.hypot(m.x - x, m.z - z) < 6.5)) return -99;
       return h;
     };
+    if (biome === 'orchard') this.siteMills();
+    const taken = new Set<number>();
     for (let i = 0; i < 3400; i++) {
-      const x = (r() * 2 - 1) * 142, z = (r() * 2 - 1) * 142;
+      let x = (r() * 2 - 1) * 142, z = (r() * 2 - 1) * 142;
+      const tended = biome === 'orchard' && Math.hypot(x, z) < 84;
+      if (tended) {
+        // planted by hand: trees stand in straight rows, set at a slant to the map
+        const u = Math.round((x * ROW_C + z * ROW_S) / 5.6), v = Math.round((z * ROW_C - x * ROW_S) / 5.6), key = u * 1000 + v;
+        if (taken.has(key)) continue;
+        taken.add(key);
+        x = (u * ROW_C - v * ROW_S) * 5.6 + (r() - 0.5) * 0.7;
+        z = (u * ROW_S + v * ROW_C) * 5.6 + (r() - 0.5) * 0.7;
+      }
       const dens = map.noise.fbm(x * 0.03 + 50, z * 0.03 + 20, 3);
       const edge = smoothstep(66, 90, Math.hypot(x, z));
       const h = free(x, z, 6.8, 5.2);
@@ -621,16 +702,28 @@ ${salt ? `
         // thick canopy everywhere, palms along the water
         if (r() > forest * 0.55 + 0.2) continue;
         (map.tDR < 16 ? r() < 0.3 : r() < 0.8) ? pines.push(item) : leaves.push(item);
-      } else if (biome === 'mountain') {
+      } else if (biome === 'mountain' || biome === 'storm') {
         // firs in the valleys thinning out to bare trees near the snow
         if (r() > forest * 0.6) continue;
-        (h < 9 ? r() < 0.8 : r() < 0.3) ? pines.push(item) : leaves.push(item);
+        (h < 9 || biome === 'storm' ? r() < 0.8 : r() < 0.3) ? pines.push(item) : leaves.push(item);
       } else if (biome === 'canyon') {
         if (r() > forest * 0.22) continue;
         pines.push(item);
+      } else if (biome === 'ark') {
+        if (r() > forest * 0.42 + 0.03) continue;
+        r() < 0.62 ? pines.push(item) : leaves.push(item);
       } else if (biome === 'coast') {
         if (r() > forest * 0.5 + 0.14) continue;
-        r() < 0.85 ? pines.push(item) : leaves.push(item);
+        pines.push(item);
+      } else if (tended) {
+        // whole fields of fruit trees, fields of vines (below), and a poplar here and there
+        if (h > 12) continue;
+        item.s = 0.8 + r() * 0.35;
+        if (dens > 0.425) { if (r() < 0.94) pines.push(item); }
+        else if (r() < 0.1) leaves.push(item);
+      } else if (biome === 'orchard') {
+        if (r() > forest * 0.42) continue;
+        r() < 0.45 ? pines.push(item) : leaves.push(item);
       } else if (biome === 'forest') {
         if (r() > forest * 0.6 + 0.12) continue;
         r() < 0.68 ? pines.push(item) : leaves.push(item);
@@ -653,7 +746,7 @@ ${salt ? `
       const x = (r() * 2 - 1) * 120, z = (r() * 2 - 1) * 120;
       const h = free(x, z, 4.4, 4.4);
       if (h < -50 || h > 30) continue;
-      (r() < ({ desert: 0.6, jungle: 0.8, mountain: 0.2, canyon: 0.35, graveyard: 0.25, sky: 0.7, volcano: 0.15, void: 0.3, cave: 0.3, coast: 0.7, forest: 0.7, salt: 0.6 }[biome]) ? bushes : rocks).push({ x, y: h - 0.05, z, s: 0.5 + r() * r() * 1.4, rot: r() * 6.28, tint: 0.8 + r() * 0.4 });
+      (r() < ({ desert: 0.6, jungle: 0.8, mountain: 0.2, canyon: 0.35, graveyard: 0.25, sky: 0.7, volcano: 0.15, void: 0.3, cave: 0.3, coast: 0.7, forest: 0.7, salt: 0.6, orchard: 0.75, storm: 0.3, ark: 0.6 }[biome]) ? bushes : rocks).push({ x, y: h - 0.05, z, s: 0.5 + r() * r() * 1.4, rot: r() * 6.28, tint: 0.8 + r() * 0.4 });
     }
     // plants outside the area the shadow map ever covers are drawn apart, without the shadow pass
     const sunR = new THREE.Vector3(), sunU = new THREE.Vector3();
@@ -674,6 +767,8 @@ ${salt ? `
         inst.setMatrixAt(i, _m);
         // in the autumn woods no two trees have turned the same colour
         if (biome === 'forest' && sways) _c.setRGB(it.tint * 1.08, it.tint * (0.62 + ((it.rot * 7) % 1) * 0.62), it.tint * 0.8);
+        // blossom runs from deep pink to nearly white, tree by tree
+        else if (biome === 'orchard' && geo === flowering) { const w = (it.rot * 7) % 1; _c.setRGB(0.98 + it.tint * 0.06, 0.8 + w * 0.42, 0.88 + w * 0.26); }
         else _c.setScalar(it.tint);
         inst.setColorAt(i, _c);
       });
@@ -681,43 +776,33 @@ ${salt ? `
       inst.receiveShadow = true;
       this.group.add(inst);
     };
+    let flowering: THREE.BufferGeometry | null = null;
     // a model can only be built once; realms that use one model for both lists merge them
     if (leaf === pine) pines.push(...leaves.splice(0));
     // rigid things do not bend in the wind
     const bends = (m: Model) => m !== cactus && m !== dead && m !== crystal && m !== shroom && m !== pillar;
-    if (biome === 'salt') {
-      // out on the lake: plates of crust, heaps left by the salt cutters, and flamingos wading
-      const floe = new Model()
-        .cyl(1.5, 1.7, 0.3, 6, 0xfff6f2, { p: [0, 0, 0], shade: 0.1 })
-        .cyl(0.8, 0.95, 0.26, 5, 0xffeeea, { p: [2.1, -0.02, 0.9], r: [0, 0.5, 0], shade: 0.1 })
-        .cyl(0.55, 0.7, 0.24, 5, 0xfff6f2, { p: [-1.5, -0.03, 1.6], shade: 0.1 });
-      const heap = new Model()
-        .cone(1.5, 1.7, 7, 0xffffff, { p: [0, 0.7, 0], shade: 0.25 })
-        .cone(1.0, 1.1, 6, 0xf6e8e4, { p: [1.7, 0.4, 0.6], shade: 0.25 })
-        .cyl(2.6, 2.8, 0.24, 8, 0xf4e6e0, { p: [0.5, 0, 0.2], shade: 0.1 });
-      const bird = new Model()
-        .cyl(0.035, 0.035, 1.1, 3, 0xd8586e, { p: [0.08, 0.5, 0] })
-        .cyl(0.035, 0.035, 1.1, 3, 0xd8586e, { p: [-0.1, 0.5, 0.06] })
-        .ball(0.36, 0xff8fa0, { p: [0, 1.2, 0], s: [0.75, 0.75, 1.25] }, 0)
-        .cyl(0.05, 0.08, 0.75, 4, 0xffa0ae, { p: [0, 1.6, 0.42], r: [0.25, 0, 0] })
-        .ball(0.13, 0xffa0ae, { p: [0, 2.0, 0.56] }, 0)
-        .cone(0.07, 0.28, 4, 0x2a2226, { p: [0, 1.92, 0.74], r: [2.2, 0, 0] });
-      const floes: Item[] = [], heaps: Item[] = [], birds: Item[] = [], spires: Item[] = [];
-      const wet = (x: number, z: number) => map.terrain(x, z) < -1.2 && map.tDP > 13;
-      for (let k = 0; k < 150; k++) {
-        const cx = (r() * 2 - 1) * 118, cz = (r() * 2 - 1) * 118, kind = r();
-        const [list, n, spread, s0] = kind < 0.5 ? [floes, 4, 9, 0.6] as const : kind < 0.66 ? [heaps, 3, 9, 0.7] as const : kind < 0.86 ? [birds, 7, 5, 0.9] as const : [spires, 3, 6, 0.8] as const;
-        for (let i = 0; i < n; i++) {
-          const x = cx + (r() * 2 - 1) * spread, z = cz + (r() * 2 - 1) * spread;
-          if (wet(x, z)) list.push({ x, y: WATER_Y + 0.02, z, s: s0 + r() * 0.7, rot: r() * 6.28, tint: 0.92 + r() * 0.14 });
-        }
+    if (biome === 'orchard') {
+      // a length of trellis: posts, wires hidden in leaf, and bunches of grapes
+      const vine = new Model()
+        .box(0.12, 1.35, 0.12, WOOD_D, { p: [-1.5, 0.65, 0] }).box(0.12, 1.35, 0.12, WOOD_D, { p: [1.5, 0.65, 0] })
+        .box(3.1, 0.5, 0.5, pal.bush, { p: [0, 1.0, 0], shade: 0.4 }).box(1.3, 0.34, 0.62, pal.pine, { p: [-0.7, 1.25, 0], glow: 1.2 }).box(1.2, 0.34, 0.6, pal.bush, { p: [0.8, 1.22, 0], glow: 1.25 });
+      for (let k = 0; k < 4; k++) vine.cone(0.13, 0.34, 4, 0x7a3f9a, { p: [-1.05 + k * 0.7, 0.68, k & 1 ? 0.24 : -0.24], r: [Math.PI, 0, 0], glow: 1.1 });
+      const vines: Item[] = [];
+      for (let u = -23; u <= 23; u++) for (let v = -26; v <= 26; v++) {
+        const x = (u * ROW_C * 3.15 - v * ROW_S * 2.8), z = (u * ROW_S * 3.15 + v * ROW_C * 2.8);
+        if (map.noise.fbm(x * 0.03 + 50, z * 0.03 + 20, 3) > 0.4 || map.noise.n2(x * 0.045 + 9, z * 0.045) < 0.42) continue;
+        const h = free(x, z, 5.6, 4.6);
+        if (h < -50 || h > 9 || leaves.some((q) => Math.hypot(q.x - x, q.z - z) < 1.8)) continue;
+        vines.push({ x, y: h - 0.05, z, s: 1, rot: -ROW_A, tint: 0.9 + r() * 0.2 });
       }
-      put(floe.build(), floes, false, false);
-      place(heap.build(), heaps, false);
-      place(bird.build(), birds, false);
-      pines.push(...spires);
+      place(vine.build(0.35, 0.6), vines, false);
+      for (const q of vines) this.shadeGround(q.x, q.z, 0.5, 1.9, 0.25);
+      for (const q of pines) this.strewPetals(q.x, q.z, 2.9 * q.s);
     }
-    place(pine.build(0.35, 1.2), pines, bends(pine));
+    SCENERY[biome]?.({ env: this, map, pal, r, put, place, free, pines });
+    const trees = pine.build(0.35, 1.2);
+    if (biome === 'orchard') flowering = trees;
+    place(trees, pines, bends(pine));
     if (leaf !== pine) place(leaf.build(0.35, 1.2), leaves, bends(leaf));
     place(bush.build(0.4, 0.5), bushes, true);
     place(rock.build(0.4, 0.5), rocks, false);
@@ -740,7 +825,7 @@ ${salt ? `
     for (let i = 0; i < TUFTS * 2 && tn < TUFTS; i++) {
       const x = (r() * 2 - 1) * 86, z = (r() * 2 - 1) * 86;
       const h = map.terrain(x, z);
-      if (map.tDP < 2.9 || h < 0.75 || h > 12 || map.tDR < 6.6) continue;
+      if (map.tDP < 2.9 || h < (biome === 'coast' ? 1.35 : 0.75) || h > 12 || map.tDR < 6.6) continue;
       if (Math.hypot(x - map.castle.x, z - map.castle.z) < 12) continue;
       const s = 0.7 + r() * 0.9;
       _e.set(0, r() * 6.28, 0);
@@ -761,7 +846,7 @@ ${salt ? `
       const cx = (r() * 2 - 1) * 78, cz = (r() * 2 - 1) * 78;
       if (map.noise.fbm(cx * 0.06 + 31, cz * 0.06 + 11, 2) < 0.5) continue;
       const h = map.terrain(cx, cz);
-      if (map.tDP < 3 || h < 0.8 || h > 10 || map.tDR < 6.8) continue;
+      if (map.tDP < 3 || h < (biome === 'coast' ? 1.35 : 0.8) || h > 10 || map.tDR < 6.8) continue;
       const s = 0.8 + r() * 0.8;
       _e.set(0, r() * 6.28, 0);
       _m.compose(_p.set(cx, h, cz), _q.setFromEuler(_e), _s.set(s, s, s));
@@ -773,11 +858,177 @@ ${salt ? `
     this.group.add(fInst);
   }
 
+  // -------------------------------------------------------------- windmills
+  /** Picks where the orchards' windmills stand, before anything is planted there. */
+  private siteMills() {
+    const map = this.map, r = this.rand;
+    for (let t = 0; t < 900 && this.mills.length < 3; t++) {
+      const x = (r() * 2 - 1) * 68, z = (r() * 2 - 1) * 62, y = map.terrain(x, z);
+      if (map.tDP < 12 || map.tDP > 26 || map.tDR < 12 || y < 1) continue;
+      if (Math.hypot(x - map.castle.x, z - map.castle.z) < 30 || Math.hypot(x - map.spawn.x, z - map.spawn.z) < 18) continue;
+      if (map.pads.some((p) => Math.hypot(p.x - x, p.z - z) < 7.5) || this.mills.some((m) => Math.hypot(m.x - x, m.z - z) < 40)) continue;
+      this.mills.push(new THREE.Vector3(x, y, z));
+    }
+  }
+  private buildMills() {
+    const m = new Model(), yaw = this.map.def.camYaw + 0.35, sx = Math.sin(yaw), cz = Math.cos(yaw);
+    const sail = new Model().cyl(0.26, 0.26, 0.5, 6, WOOD_D, { r: [Math.PI / 2, 0, 0] });
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2, c = Math.cos(a), s = Math.sin(a);
+      sail.box(0.13, 3.9, 0.1, WOOD_D, { p: [-s * 2, c * 2, 0.1], r: [0, 0, a], shade: 0 }).box(0.85, 2.9, 0.05, 0xfaf0dc, { p: [-s * 2.4 + c * 0.46, c * 2.4 + s * 0.46, 0.06], r: [0, 0, a], shade: 0.1 });
+    }
+    const geo = sail.build();
+    for (const p of this.mills) {
+      m.cyl(1.35, 2.05, 5.4, 9, STONE_L, { p: [p.x, p.y + 2.4, p.z] }).cyl(1.6, 1.6, 0.25, 9, WOOD_D, { p: [p.x, p.y + 5.1, p.z], shade: 0 }).cone(1.75, 1.9, 9, this.pal.roof, { p: [p.x, p.y + 6.15, p.z] })
+        .box(0.95, 1.7, 0.4, WOOD_D, { p: [p.x + sx * 1.85, p.y + 0.85, p.z + cz * 1.85], r: [0, yaw, 0] }).box(0.5, 0.6, 0.3, 0x2a1c14, { p: [p.x + sx * 1.55, p.y + 3.3, p.z + cz * 1.55], r: [0, yaw, 0], shade: 0 })
+        .cyl(0.13, 0.13, 1.5, 5, WOOD, { p: [p.x + sx * 1.5, p.y + 4.7, p.z + cz * 1.5], r: [Math.PI / 2, 0, -yaw] });
+      const s = new THREE.Mesh(geo, MAT);
+      s.position.set(p.x + sx * 2.2, p.y + 4.7, p.z + cz * 2.2);
+      s.rotation.y = yaw;
+      s.castShadow = true;
+      this.sails.push(s);
+      this.group.add(s);
+    }
+    if (!this.mills.length) return;
+    const mesh = new THREE.Mesh(m.build(), MAT);
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
+  // ------------------------------------------------------------ waterfalls
+  /** Streams that pour down the cliffs. Each is traced downhill from a high ledge; all share one mesh. */
+  private buildFalls() {
+    const map = this.map, r = this.rand, cy = map.def.camYaw;
+    type Fall = { p: number[]; drop: number };
+    const found: Fall[] = [];
+    for (let t = 0; t < 2400; t++) {
+      const reach = t < 900 ? 72 : 152;
+      let x = (r() * 2 - 1) * reach, z = (r() * 2 - 1) * reach, h = map.heightAt(x, z);
+      const near = Math.hypot(x, z) < 72;
+      // the near side of the valley hides them from the usual camera
+      if (h < (near ? 7 : 20) || h > 44 || (!near && x * Math.sin(cy) + z * Math.cos(cy) > 20)) continue;
+      const p = [x, z], h0 = h;
+      for (let k = 0; k < 46; k++) {
+        const gx = map.heightAt(x + 1, z) - map.heightAt(x - 1, z), gz = map.heightAt(x, z + 1) - map.heightAt(x, z - 1), g = Math.hypot(gx, gz);
+        if (g < 1.1) break;
+        x -= (gx / g) * 1.1; z -= (gz / g) * 1.1;
+        const n = map.heightAt(x, z);
+        if (n > h || map.distToPath(x, z) < 6 || map.pads.some((q) => Math.hypot(q.x - x, q.z - z) < 4.5) || Math.hypot(x - map.castle.x, z - map.castle.z) < 13) break;
+        h = n;
+        p.push(x, z);
+        if (h < 0.15) break;
+      }
+      const drop = h0 - h, run = p.length * 0.55;
+      if (drop > (near ? 6 : 14) && drop / run > 0.62) found.push({ p, drop: drop * (near ? 3 : 1) });
+    }
+    found.sort((a, b) => b.drop - a.drop);
+    const kept: Fall[] = [];
+    for (const f of found) if (kept.length < 8 && !kept.some((q) => Math.hypot(q.p[0] - f.p[0], q.p[1] - f.p[1]) < 22)) kept.push(f);
+    if (!kept.length) return;
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (const { p } of kept) {
+      const n = p.length / 2;
+      let len = 0;
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - 1) * 2, b = Math.min(n - 1, i + 1) * 2, dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], l = Math.hypot(dx, dz) || 1;
+        const w = 0.9 + (i / n) * 0.9, base = pos.length / 3;
+        for (const s of [-1, 0, 1]) {
+          const x = p[i * 2] - (dz / l) * w * s, z = p[i * 2 + 1] + (dx / l) * w * s;
+          pos.push(x, Math.max(map.heightAt(x, z), WATER_Y) + (s ? 0.12 : 0.5), z);
+          uv.push(s, len, i / (n - 1));
+        }
+        if (i) { idx.push(base - 3, base, base - 2, base - 2, base, base + 1, base - 2, base + 1, base - 1, base - 1, base + 1, base + 2); }
+        len += 1.1 + Math.abs(map.heightAt(p[a], p[a + 1]) - map.heightAt(p[b], p[b + 1])) / 2;
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aFall', new THREE.Float32BufferAttribute(uv, 3));
+    geo.setIndex(idx);
+    this.group.add(new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: this.waterTime, uColor: { value: new THREE.Color(this.pal.water) } },
+      transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide,
+      vertexShader: `attribute vec3 aFall; varying vec3 vF;
+        #include <fog_pars_vertex>
+        void main(){ vF=aFall; vec4 mvPosition=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
+        }`,
+      fragmentShader: `uniform float uTime; uniform vec3 uColor; varying vec3 vF;
+        #include <fog_pars_fragment>
+        void main(){ float y=vF.y*0.55-uTime*3.4;
+          float s=0.5+0.25*sin(vF.x*9.+sin(y*1.3)*1.4)+0.25*sin(vF.x*17.-y*0.9+sin(y*2.7));
+          float w=smoothstep(0.25,0.95,s+0.35*sin(y*1.9+vF.x*3.)+smoothstep(0.8,1.,vF.z)*0.6);
+          float a=smoothstep(1.,0.55,abs(vF.x)+0.12*sin(y*2.3))*smoothstep(0.,0.08,vF.z)*smoothstep(1.,0.88,vF.z);
+          gl_FragColor=vec4(mix(uColor*1.5,vec3(0.86,0.93,1.),w),a*(0.62+0.38*w));
+          #include <fog_fragment>
+        }`,
+    })));
+  }
+
+  // ----------------------------------------------------------------- storm
+  /** Rain: slanted streaks falling through the whole valley, moved entirely on the graphics card. One draw call. */
+  private buildRain() {
+    const r = this.rand, N = 1300, pos = new Float32Array(N * 6), end = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) {
+      const x = (r() - 0.5) * 190, y = r() * 64, z = (r() - 0.5) * 190, s = r();
+      pos.set([x, y, z, x, y, z], i * 6);
+      end.set([0, s, 1, s], i * 4);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aEnd', new THREE.BufferAttribute(end, 2));
+    const rain = new THREE.LineSegments(geo, new THREE.ShaderMaterial({
+      uniforms: { uTime: this.moteTime, uColor: { value: new THREE.Color(this.pal.mote) } }, transparent: true, depthWrite: false,
+      vertexShader: `uniform float uTime; attribute vec2 aEnd; varying float vA;
+        void main(){ vec3 p=position; float f=mod(p.y-uTime*(34.+aEnd.y*12.),64.); p.y=f+aEnd.x*(1.5+aEnd.y); p.x+=(f+aEnd.x*(1.5+aEnd.y))*0.16;
+          vec4 mv=modelViewMatrix*vec4(p,1.); vA=(0.2+0.25*aEnd.y)*(1.-aEnd.x*0.7)*smoothstep(4.,14.,-mv.z)*smoothstep(190.,60.,-mv.z);
+          gl_Position=projectionMatrix*mv; }`,
+      fragmentShader: 'uniform vec3 uColor; varying float vA; void main(){ gl_FragColor=vec4(uColor,vA); }',
+    }));
+    rain.frustumCulled = false;
+    this.group.add(rain);
+    // one forked bolt, moved along the horizon and shown for the length of a flash
+    const m = new Model(), fork = (x: number, y: number, n: number, w: number) => {
+      for (let k = 0; k < n; k++) {
+        const dx = (r() - 0.5) * 13, dy = 7 + r() * 5;
+        m.box(w, Math.hypot(dx, dy) * 1.06, w, 0xdcecff, { p: [x + dx / 2, y - dy / 2, 0], r: [0, 0, Math.atan2(dx, dy)], shade: 0, glow: 3 });
+        x += dx; y -= dy;
+        if (w > 0.6 && k === 3) fork(x, y, 4, w * 0.55);
+      }
+    };
+    fork(0, 118, 12, 0.9);
+    this.skyBolt = new THREE.Mesh(m.build(), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 2.0, 2.4), fog: false }));
+    this.skyBolt.visible = false;
+    this.group.add(this.skyBolt);
+  }
+
+  /** Soft flashes far apart: one swell of light each, never a strobe, and none at all under reduced motion. */
+  private updateStorm(dt: number) {
+    const b = this.skyBolt!, was = this.flashT;
+    this.flashT -= dt;
+    if (this.flashT <= 0) {
+      this.flashT = 11 + Math.random() * 12;
+      if (WIND.amp.value > 0) {
+        this.flash = 1;
+        const a = this.map.def.camYaw + Math.PI + (Math.random() - 0.5) * 1.9;
+        b.position.set(Math.sin(a) * 205, 0, Math.cos(a) * 205);
+        b.rotation.y = a;
+      }
+    } else this.flash = Math.max(0, this.flash - dt * 1.7);
+    b.visible = this.flash > 0.45;
+    // sound follows the light after a moment; the timer only runs down, so it passes this mark once per flash
+    const mark = this.boom;
+    if (this.flash === 1) this.boom = this.flashT - 1.1;
+    else if (was > mark && this.flashT <= mark) { this.thunder = true; this.boom = -1; }
+  }
+  private boom = -1;
+
   private buildFences() {
     const map = this.map, r = this.rand;
     const m = new Model();
     const a = new THREE.Vector3(), b = new THREE.Vector3();
     let any = false;
+    const stone = map.def.biome === 'orchard'; // dry-stone field walls instead of rails
     const nearBridge = (i: number) => map.bridges.some((s) => s.r === 0 && i > s.i0 - 16 && i < s.i1 + 16);
     // a fence beside the main road must never run across the mouth of a fork
     const onFork = (v: THREE.Vector3) => {
@@ -798,16 +1049,17 @@ ${salt ? `
             if (nearBridge(i)) continue;
             const yaw = map.pathPos(dd, side * 3.25, a);
             if (map.pads.some((p) => Math.hypot(p.x - a.x, p.z - a.z) < 3.6)) continue;
-            if (onFork(a)) continue;
-            m.box(0.17, 1.0, 0.17, WOOD_D, { p: [a.x, a.y + 0.45, a.z], r: [0, yaw, 0.04 * (r() - 0.5) * 4] });
+            if (onFork(a) || map.arkGap(a.x, a.z) < 5) continue;
+            if (!stone) m.box(0.17, 1.0, 0.17, WOOD_D, { p: [a.x, a.y + 0.45, a.z], r: [0, yaw, 0.04 * (r() - 0.5) * 4] });
             any = true;
             if (k + 2.4 < run) {
               map.pathPos(dd + 2.4, side * 3.25, b);
-              if (map.pads.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < 3.6) || nearBridge(Math.round((dd + 2.4) / map.step)) || onFork(b)) continue;
+              if (map.pads.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < 3.6) || nearBridge(Math.round((dd + 2.4) / map.step)) || onFork(b) || map.arkGap(b.x, b.z) < 5) continue;
               const len = a.distanceTo(b);
               const yy = Math.atan2(b.x - a.x, b.z - a.z);
               const pitch = -Math.atan2(b.y - a.y, Math.hypot(b.x - a.x, b.z - a.z));
-              for (const hh of [0.42, 0.74])
+              if (stone) m.box(0.5, 0.75, len + 0.1, STONE_D, { p: [(a.x + b.x) / 2, (a.y + b.y) / 2 + 0.25, (a.z + b.z) / 2], r: [pitch, yy, 0] }).box(0.62, 0.16, len + 0.14, STONE_L, { p: [(a.x + b.x) / 2, (a.y + b.y) / 2 + 0.68, (a.z + b.z) / 2], r: [pitch, yy, 0], shade: 0 });
+              else for (const hh of [0.42, 0.74])
                 m.box(0.07, 0.11, len, WOOD, { p: [(a.x + b.x) / 2, (a.y + b.y) / 2 + hh, (a.z + b.z) / 2], r: [pitch, yy, 0], shade: 0 });
             }
           }
@@ -962,6 +1214,30 @@ ${salt ? `
           m.box(r * 0.16, r * 0.4, r * 0.16, GOLD, { p: [x, y + h * 2.05, z], shade: 0 });
           return y + h * 2.05 + r * 0.15;
         }
+        case 'storm': { // steep slate spire wound with copper, under a charged orb on a rod
+          const h = r * 2.0 * hs;
+          m.cyl(r * 1.06, r * 1.06, 0.2, 6, 0xb87340, { p: [x, y + 0.1, z], shade: 0 });
+          m.cone(r, h, 6, pal.roof, { p: [x, y + 0.2 + h / 2, z] });
+          for (const f of [0.28, 0.55]) m.cyl(r * (1.02 - f), r * (1.1 - f), 0.16, 6, 0xb87340, { p: [x, y + 0.2 + h * f, z], shade: 0 });
+          m.cyl(0.06, 0.09, r * 0.9, 5, 0xd08a50, { p: [x, y + h + r * 0.4, z], shade: 0 }).gem(r * 0.2, 0xa8e4ff, { p: [x, y + h + r * 0.95, z], glow: 2.6, shade: 0 });
+          return y + h + r * 1.1;
+        }
+        case 'ark': { // an upturned boat for a roof, keel to the sky
+          const h = r * 1.15 * hs;
+          m.cyl(r * 1.08, r * 1.08, 0.24, 8, WOOD_D, { p: [x, y + 0.12, z], shade: 0 });
+          m.ball(1, pal.roof, { p: [x, y + 0.2, z], s: [r * 0.98, h, r * 1.45] }, 1);
+          m.box(r * 0.16, r * 0.24, r * 2.5, WOOD_D, { p: [x, y + 0.2 + h * 0.94, z], shade: 0 });
+          for (const s of [-1, 1]) m.cone(r * 0.16, r * 0.85, 4, WOOD_D, { p: [x, y + h * 0.95, z + s * r * 1.35], r: [s * 0.5, 0, 0], shade: 0 });
+          return y + 0.2 + h;
+        }
+        case 'orchard': { // tall pointed dome on a drum of arches, as on the old Armenian churches
+          const h = r * 1.55 * hs;
+          m.cyl(r * 0.86, r * 0.92, r * 0.7, 12, STONE_L, { p: [x, y + r * 0.35, z] });
+          for (let k = 0; k < 6; k++) { const a = (k / 6) * PI * 2 + 0.26; m.box(r * 0.2, r * 0.42, 0.12, 0x3a2028, { p: [x + Math.sin(a) * r * 0.87, y + r * 0.36, z + Math.cos(a) * r * 0.87], r: [0, a, 0], shade: 0 }); }
+          m.cyl(r * 1.02, r * 1.02, 0.18, 12, STONE_D, { p: [x, y + r * 0.72, z], shade: 0 });
+          m.cone(r, h, 12, pal.roof, { p: [x, y + r * 0.76 + h / 2, z] }).ball(r * 0.13, GOLD, { p: [x, y + r * 0.8 + h, z], shade: 0 }, 0);
+          return y + r * 0.85 + h;
+        }
         case 'salt': { // turquoise-tiled drum and low cap, tipped with a salt crystal
           m.cyl(r * 1.04, r * 1.04, r * 0.4, 10, pal.roof, { p: [x, y + r * 0.2, z], shade: 0.1 });
           m.cyl(r * 1.1, r * 1.1, 0.14, 10, 0xffffff, { p: [x, y + r * 0.42, z], shade: 0 });
@@ -994,7 +1270,7 @@ ${salt ? `
       m.box(len, 0.35, 1.7, STONE_D, { p: [x, 4.9, z], r: [0, rot, 0], shade: 0 });
       if (biome === 'mountain') m.box(len, 0.14, 1.5, 0xf4f8ff, { p: [x, 5.12, z], r: [0, rot, 0], shade: 0 });
       if (biome === 'salt') m.box(len, 0.7, 1.36, pal.roof, { p: [x, 3.7, z], r: [0, rot, 0], shade: 0 });
-      if (biome === 'jungle' || biome === 'forest') for (let v = -1; v <= 1; v++) m.box(0.5, 1.6 + (v & 1) * 1.1, 0.12, biome === 'forest' ? 0xb23a1c : 0x3f8a2f, { p: [x + Math.cos(rot) * v * len * 0.3 + Math.sin(rot) * 0.72, 4.0 - (v & 1) * 0.5, z - Math.sin(rot) * v * len * 0.3 + Math.cos(rot) * 0.72], r: [0, rot, 0], shade: 0.2 });
+      if (biome === 'jungle' || biome === 'forest' || biome === 'orchard') for (let v = -1; v <= 1; v++) m.box(0.5, 1.6 + (v & 1) * 1.1, 0.12, biome === 'forest' ? 0xb23a1c : biome === 'orchard' ? pal.leafA : 0x3f8a2f, { p: [x + Math.cos(rot) * v * len * 0.3 + Math.sin(rot) * 0.72, 4.0 - (v & 1) * 0.5, z - Math.sin(rot) * v * len * 0.3 + Math.cos(rot) * 0.72], r: [0, rot, 0], shade: 0.2 });
       const n = Math.floor(len / 1.5);
       for (let k = 0; k < n; k++) {
         const o = (k - (n - 1) / 2) * 1.5;
@@ -1083,6 +1359,25 @@ ${salt ? `
       m.box(7.9, 1.7, 7.9, WOOD, { p: [0, 9.3, -1.4] }).box(8.2, 0.18, 8.2, WOOD_D, { p: [0, 8.4, -1.4], shade: 0 });
       for (let k = -1; k <= 1; k++) for (const s of [-1, 1]) m.box(0.3, 1.5, 0.3, WOOD_D, { p: [k * 2.6, 7.7, s * 3.6 - 1.4], r: [s * 0.5, 0, 0] }).box(0.3, 1.5, 0.3, WOOD_D, { p: [s * 3.6, 7.7, k * 2.6 - 1.4], r: [0, 0, -s * 0.5] }).box(0.7, 0.5, 0.1, 0x15100c, { p: [k * 2.2, 9.5, s * 3.96 - 1.4], shade: 0 });
       for (const sx of [-1, 1]) m.box(0.8, 4.6, 0.14, 0xb23a1c, { p: [sx * 2.4, 5.0, 1.98], shade: 0.2 });
+    } else if (biome === 'orchard') {
+      // carved bands of darker tuff, blossom trailing down the keep, and a flowering tree either side of the gate
+      for (const yy of [4.4, 9.4]) m.box(6.76, 0.4, 6.76, STONE_D, { p: [0, yy, -1.4], shade: 0 });
+      for (const sx of [-1, 1]) {
+        m.box(0.7, 4.8, 0.16, pal.leafA, { p: [sx * 2.7, 8.0, 1.98], shade: 0.25 }).box(0.5, 2.8, 0.2, pal.leafB, { p: [sx * 2.35, 9.1, 2.0], shade: 0.2 });
+        m.cyl(0.16, 0.26, 1.8, 5, pal.trunk, { p: [sx * 6.4, 0.9, W + 3.2] }).ball(1.25, pal.leafA, { p: [sx * 6.4, 2.6, W + 3.2], s: [1, 0.85, 1] }, 0).ball(0.85, pal.leafB, { p: [sx * 7.1, 2.2, W + 3.6] }, 0);
+      }
+    } else if (biome === 'ark') {
+      // ship's timber round the keep, an anchor over the gate and ropes of knotted flags
+      for (const yy of [4.7, 9.4]) m.box(6.8, 0.5, 6.8, WOOD, { p: [0, yy, -1.4], shade: 0 }).box(6.9, 0.14, 6.9, WOOD_D, { p: [0, yy + 0.3, -1.4], shade: 0 });
+      m.box(0.2, 2.4, 0.16, IRON, { p: [0, 7.3, 2.05], shade: 0 }).box(1.1, 0.18, 0.18, IRON, { p: [0, 8.2, 2.05], shade: 0 });
+      for (const sx of [-1, 1]) m.box(0.2, 1.1, 0.16, IRON, { p: [sx * 0.42, 6.4, 2.05], r: [0, 0, sx * 0.85], shade: 0 }).box(0.7, 4.4, 0.14, pal.banner, { p: [sx * 2.5, 6.9, 1.98], shade: 0.2 });
+    } else if (biome === 'storm') {
+      // copper bands and down-conductors on the keep, and buttresses braced against the wind
+      for (const yy of [4.6, 9.4]) m.box(6.74, 0.3, 6.74, 0xb87340, { p: [0, yy, -1.4], shade: 0 });
+      for (const sx of [-1, 1]) {
+        for (const zz of [-3.4, 0.6]) m.box(0.8, 6.4, 1.5, STONE_D, { p: [sx * 3.8, 3.0, zz], r: [0, 0, sx * 0.2] });
+        m.box(0.16, 9.5, 0.12, 0xd08a50, { p: [sx * 2.5, 6.6, 1.98], shade: 0 }).gem(0.34, 0xa8e4ff, { p: [sx * 2.5, 11.6, 1.98], glow: 2.6, shade: 0 });
+      }
     } else if (biome === 'salt') {
       // turquoise tile bands on the keep, and salt grown up around the walls
       for (const yy of [4.9, 9.6]) m.box(6.76, 0.8, 6.76, pal.roof, { p: [0, yy, -1.4], shade: 0 });
@@ -1240,6 +1535,7 @@ ${salt ? `
   }
 
   private buildMotes() {
+    if (this.map.def.ambient === 'rain') return this.buildRain();
     const kind = this.map.def.ambient, r = this.rand;
     const N = kind === 'snow' ? 1400 : 600, solid = kind === 'snow' || kind === 'leaves';
     const pos = new Float32Array(N * 3), seed = new Float32Array(N);
@@ -1279,6 +1575,9 @@ ${salt ? `
       f.rotation.y = Math.sin(time * 2.2 + i * 1.3) * 0.35 + 0.4;
       f.scale.z = f.scale.x;
     }
+    if (this.skyBolt) this.updateStorm(dt);
+    for (const f of this.movers) f(time);
+    for (const s of this.sails) s.rotation.z -= dt * 0.55 * WIND.amp.value;
     if (this.padRings.visible) (this.padRings.material as THREE.MeshBasicMaterial).opacity = 0.4 + 0.3 * Math.sin(time * 5);
     for (let i = 0; i < this.torches.length; i++) {
       const t = this.torches[i];
@@ -1305,6 +1604,6 @@ function setStone(biome: LevelMap['def']['biome']) {
   [STONE, STONE_D, STONE_L] = ({
     desert: [0xd9b98a, 0xb8946a, 0xead2a6], jungle: [0x9aa08c, 0x767c6a, 0xb6bba6], mountain: [0xa9a9a6, 0x84858a, 0xc4c6c8],
     canyon: [0xc9906a, 0xa06d4c, 0xdcae8a], graveyard: [0x7c7f8c, 0x5c5f6c, 0x9a9dab], sky: [0xd9dde6, 0xb4bac8, 0xf0f2f6], volcano: [0x6a6062, 0x4a4245, 0x857a7c], void: [0xa8a0d0, 0x8078ac, 0xc8c2ea],
-    cave: [0x7e869c, 0x5c6278, 0x9ca4ba], coast: [0xe8e0cc, 0xc4b89c, 0xf6f0e0], forest: [0x77716a, 0x55504b, 0x938c82], salt: [0xe6e2e0, 0xc2bec2, 0xf4f1ee],
+    cave: [0x7e869c, 0x5c6278, 0x9ca4ba], coast: [0xe8e0cc, 0xc4b89c, 0xf6f0e0], forest: [0x77716a, 0x55504b, 0x938c82], salt: [0xe6e2e0, 0xc2bec2, 0xf4f1ee], orchard: [0xd3a08c, 0xa87464, 0xe8c2ae], storm: [0x8490a0, 0x5e6876, 0xa3aebb], ark: [0xd6c9ae, 0xb0a184, 0xece3ce],
   } as const)[biome] as unknown as [number, number, number];
 }

@@ -19,17 +19,20 @@ export const MEDALS: Medal[] = ['bronze', 'silver', 'gold'];
  */
 export const TRIAL_TIMES: Record<string, [number, number, number]> = {
   greenvale: [195, 315, 450],
+  orchard: [195, 315, 450],
   frostmere: [240, 405, 585],
   emberfall: [255, 420, 570],
   canyon: [180, 285, 390],
   graveyard: [180, 300, 405],
   sky: [180, 300, 450],
-  volcano: [240, 390, 555],
+  ark: [210, 360, 480],
+  storm: [240, 390, 510],
+  volcano: [210, 360, 510],
   cave: [225, 390, 555],
-  coast: [195, 330, 435],
+  coast: [210, 345, 465],
   salt: [210, 360, 540],
   forest: [195, 330, 435],
-  void: [240, 390, 510],
+  void: [210, 345, 450],
 };
 
 /** The best medal earned by holding out this long, if any. */
