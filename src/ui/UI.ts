@@ -69,7 +69,7 @@ export class UI {
 
 <section id="menu" class="screen">
   <div class="menu-col">
-    <div class="logo"><h1><img src="${LOGO}" alt="Aegis of Hayq" width="929" height="617" draggable="false"/></h1><p>Fifteen realms, one citadel, and the dark at the gate</p></div>
+    <div class="logo"><h1><img src="${LOGO}" alt="Aegis of Hayq" width="929" height="617" draggable="false"/></h1></div>
     <nav>
       <button class="mbtn primary" data-act="play">${I.sword}<span>Play<small id="play-realm"></small></span></button>
       <button class="mbtn" data-act="levels">${I.flag}<span>Select Realm</span></button>
