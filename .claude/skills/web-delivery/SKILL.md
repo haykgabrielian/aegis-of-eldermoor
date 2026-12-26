@@ -23,4 +23,4 @@ description: Rules for shipping this game as a web page - load time, bundle size
 - The Hobby plan is for non-commercial use; ads or payments need a paid plan.
 
 ## On-demand page (added 2026-12-25)
-- The realm map and About pages live in `src/ui/atlas.ts`, loaded as a file of their own (8 kB gzipped) in idle time once the menu is up. Keep map outlines, ink drawings and page text there, never in `UI.ts`: it is what keeps the first download under 225 kB.
+- The realm map, About pages, every dialog's text (Settings, Controls, Credits, end of battle) and the guardian models (`src/render/guardianModels.ts`) load with `src/ui/atlas.ts`, loaded as a file of their own (20 kB gzipped) in idle time once the menu is up. Keep map outlines, ink drawings and page text there, never in `UI.ts`: it is what keeps the first download under 225 kB.

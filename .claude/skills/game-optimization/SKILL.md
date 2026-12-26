@@ -83,3 +83,19 @@ Verdant Coil is still the tightest realm: about 41k triangles free, 24k on its c
 
 ## Time Challenge (2026-12-23)
 `?bench=N&t` plays an endless Time Challenge ahead until the road holds its limit of 60 enemies, every spot level III, then measures. Chrome, 3456x1812, 120 Hz, M4 Pro: Verdant Coil 120 FPS average / 107.5 1% low, 233 draw calls, 577k triangles; Stormcrown Pass 120 / 107.5, 241 calls, 438k triangles. `TRIAL_MAX_FOES` is part of the drawing budget: Verdant has about 23k triangles left, so re-measure before raising it. JS 220.4 kB gzipped of 225.
+
+## Utik, the Blossom Orchards (2026-12-26)
+Chrome, 3456x1812, 120 Hz, M4 Pro, every spot level III, wave 18: classic 120 FPS average / 107.5 1% low, 185 draw calls, 508k triangles, level build about 95 ms; crossroads 120 / 107.5, 226 calls, 537k triangles. Time Challenge was not benchmarked here.
+JS is 224.9 kB gzipped of 225: the first download was full, and fitted only because realm text, the Settings, Controls and Credits dialogs and the About portraits moved to the on-demand file.
+
+## Mokk, the Storm Peaks (2026-12-26)
+Same machine and settings: classic 120 FPS average / 107.5 1% low, 206 draw calls, 399k triangles, level build about 123 ms; crossroads 120 / 107.5, 210 calls, 407k triangles. Rain is one draw call moved in the vertex shader; all waterfalls share one mesh. Time Challenge was not benchmarked here.
+Guardian models moved to `guardianModels.ts`, which loads with the on-demand page file. `UI.launch` waits for that file, and `EnemySystem` makes a guardian's meshes when it first appears. The build target is now es2022. JS is 221.1 kB gzipped of 225, so about 4 kB is free.
+Later the same day its mountain ring moved outwards, which leaves more forest in view: classic 120 / 107.5, 209 calls, 495k triangles; crossroads 120 / 107.5, 211 calls, 513k triangles. These replace the figures above.
+
+## Ayrarat, the Ark's Landing (2026-12-26)
+Same machine and settings: classic 118.9 FPS average / 107.5 1% low, 210 draw calls, 475k triangles, level build 108-136 ms; crossroads 119.6 / 108.7, 222 calls, 514k triangles. Measured before it moved from Korduk to Ayrarat. With the raised platforms: classic 119.7 / 106.4, 202 calls, 480k triangles; crossroads 119.9 / 106.4, 223 calls, 517k triangles. Time Challenge was not benchmarked here.
+The JS limit was full again until realm-only scenery moved to the on-demand file later that day.
+
+## Taron, the rebuilt isles (2026-12-26)
+Same machine and settings: classic 119.5 FPS average / 106.4 1% low, 215 draw calls, 436k triangles, level build 118-153 ms; crossroads 119.8 / 106.4, 229 calls, 453k triangles. Time Challenge was not benchmarked here. JS is about 222.5 kB gzipped of 225.
