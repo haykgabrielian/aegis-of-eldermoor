@@ -1,3 +1,4 @@
+import '../src/render/guardianModels';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { EnemySystem } from '../src/game/Enemies';
@@ -60,6 +61,40 @@ describe('the new guardians', () => {
     expect(en.hit(e, 100, 'magic', null)).toBeCloseTo(crusted * 10);
     for (let t = 0; t < 10; t += 0.1) en.update(0.1, t);
     expect(e.crust).toBeGreaterThan(0);
+  });
+  it('Blossom Stag: its petal storm cuts the sight of towers near it, then blows over', () => {
+    const near = { x: 0, z: 0, blind: 0 }, far = { x: 500, z: 500, blind: 0 };
+    (en as unknown as { game: { towers: unknown[] } }).game.towers.push(near, far);
+    const e = en.spawn('stag', 1000, 1)!;
+    const run = (s: number) => { for (let t = 0; t < s; t += 0.1) { near.x = e.pos.x; near.z = e.pos.z; near.blind = 0; en.update(0.1, t); } };
+    run(6);
+    expect(near.blind).toBe(0);
+    run(2);
+    expect([near.blind > 0, far.blind]).toEqual([true, 0]);
+    run(7);
+    expect(near.blind).toBe(0);
+  });
+  it('Behemoth: its flood wave soaks towers near it, but not Lightning towers or distant ones', () => {
+    const towers = (en as unknown as { game: { towers: unknown[] } }).game.towers;
+    towers.length = 0;
+    const e = en.spawn('behemoth', 1000, 1)!;
+    const at = (id: string, dx: number) => ({ id, def: {}, x: e.pos.x + dx, z: e.pos.z, y: 0, stun: 0, stunFx: 0, blind: 0, soak: 0 });
+    const near = at('archer', 8), spark = at('lightning', -8), far = at('archer', 60);
+    towers.push(near, spark, far);
+    for (let t = 0; t < 12 && !near.soak; t += 0.1) en.update(0.1, t);
+    expect([near.soak > 0, spark.soak, far.soak]).toEqual([true, 0, 0]);
+    towers.length = 0;
+  });
+  it('Storm Vishap: its bolt picks the highest tower, leaps to neighbours and spares the rest', () => {
+    const towers = (en as unknown as { game: { towers: unknown[] } }).game.towers;
+    towers.length = 0;
+    const e = en.spawn('vishap', 1000, 1)!;
+    const at = (dx: number, y: number) => ({ x: e.pos.x + dx, z: e.pos.z, y, stun: 0, stunFx: 0, blind: 0 });
+    const low = at(-12, 2), high = at(8, 9), beside = at(14, 3);
+    towers.push(low, high, beside);
+    for (let t = 0; t < 8 && !high.stun; t += 0.1) en.update(0.1, t);
+    expect([low.stun > 0, high.stun > 0, beside.stun > 0]).toEqual([false, true, true]);
+    towers.length = 0;
   });
   it('Three-Headed Dev: each head halves its own damage types until it falls', () => {
     const e = en.spawn('dev', 1000, 1)!, bolt = 100 * (1 - ENEMIES.dev.armor);

@@ -83,13 +83,21 @@ export class Enemy {
 
 const DEATH_COLORS: Record<EnemyId, RGB> = {
   goblin: [0.6, 0.38, 0.2], skeleton: C.bone, orc: [0.45, 0.2, 0.12], knight: [0.6, 0.65, 0.72], troll: [0.6, 0.48, 0.3], dragon: [0.7, 0.15, 0.1], shaman: [0.3, 0.7, 0.5], bearer: [0.4, 0.55, 0.75], bat: [0.3, 0.22, 0.4], boss: [0.5, 0.05, 0.05],
-  wyrm: [0.75, 0.6, 0.3], treant: [0.35, 0.5, 0.2], giant: [0.6, 0.85, 1.0],
+  wyrm: [0.75, 0.6, 0.3], stag: [1.0, 0.6, 0.72], vishap: [0.3, 0.42, 0.6], behemoth: [0.4, 0.5, 0.4], treant: [0.35, 0.5, 0.2], giant: [0.6, 0.85, 1.0],
   titan: [0.65, 0.35, 0.22], lich: C.bone, roc: [0.8, 0.9, 1.0], infernal: [0.9, 0.3, 0.05], herald: [0.5, 0.3, 0.9], golem: [0.4, 0.9, 1.0], kraken: [0.4, 0.16, 0.55], nhang: [0.95, 0.8, 0.85], dev: [0.5, 0.34, 0.24],
 };
 /** Which of the Dev's heads wards off a damage type: 0 iron (falls first), 1 witch, 2 horned (falls with him). */
 const DEV_HEAD = Object.fromEntries(DEV_HEADS.flatMap(([, wards], i) => wards.map((w) => [w, i]))) as Record<DamageType, number>;
 /** Hits the Nhang's salt takes to crack: the crust it arrives in, the thinner one that grows back, and the seconds between. */
 const CRUST = 40, CRUST_AGAIN = 26, CRUST_REGROW = 9;
+/** The Storm Vishap's lightning: how far it reaches, how far it leaps, seconds of stun, seconds between bolts. */
+const BOLT_R = 26, BOLT_LEAP = 9.5, BOLT_STUN = 3.6, BOLT_GAP = 9;
+/** The Blossom Stag's storm: its reach, how long it blows, and the seconds between storms. */
+const STORM_R = 16, STORM_T = 6, STORM_GAP = 12;
+/** The Behemoth's flood wave: its reach, how long towers stay soaked, and the seconds between waves. */
+const WAVE_R = 17, WAVE_T = 5.5, WAVE_GAP = 11;
+const FLOOD: RGB = [0.35, 0.8, 0.95], FLOOD_D: RGB = [0.12, 0.4, 0.5];
+const PETAL: RGB = [1.5, 0.8, 1.05], PETAL_D: RGB = [0.9, 0.35, 0.55];
 const DIE_TIME = 0.75;
 const MAX_BARS = 420;
 
@@ -114,21 +122,7 @@ export class EnemySystem {
   aliveCount = 0;
 
   constructor(private game: Game) {
-    // limbs are too thin to read as shadows from above; skipping them halves the shadow-pass work
-    const casts = (id: EnemyId, k: PartKind) => ENEMIES[id].scale > 0.6 && (k === 'body' || k.startsWith('head') || k === 'shell' || k === 'wingL' || k === 'wingR');
-    for (const id of ENEMY_ORDER) {
-      const vis = (this.visuals[id] = enemyVisual(id));
-      const cap = ENEMIES[id].cap;
-      this.meshes[id] = vis.parts.map((p) => {
-        const m = new THREE.InstancedMesh(p.geo, MAT, cap);
-        m.count = 0;
-        m.castShadow = casts(id, p.kind);
-        m.frustumCulled = false;
-        m.setColorAt(0, _c.set(1, 1, 1));
-        this.group.add(m);
-        return m;
-      });
-    }
+    for (const id of ENEMY_ORDER) if (id === 'boss' || !ENEMIES[id].boss) this.ready(id);
     const plane = new THREE.PlaneGeometry(1, 1);
     const geo = (this.barGeo = new THREE.InstancedBufferGeometry());
     geo.index = plane.index;
@@ -174,6 +168,7 @@ export class EnemySystem {
     let n = 0;
     for (const o of this.list) if (o.type === type) n++;
     if (n >= def.cap) return null;
+    this.ready(type);
     const e = this.pool.pop() ?? new Enemy();
     const map = this.game.map;
     e.id = this.nextId++;
@@ -463,7 +458,7 @@ export class EnemySystem {
     }
   }
 
-  /** Elder Treant: binds nearby towers in vines and mends the troops around it. */
+  /** Antari Hska: binds nearby towers in vines and mends the troops around it. */
   private treantAI(e: Enemy, dt: number) {
     const g = this.game;
     e.abT -= dt;
@@ -481,7 +476,7 @@ export class EnemySystem {
         e.stagger = 0.6;
         g.fx.ring(e.pos.x, e.pos.y + 0.3, e.pos.z, 1, 13, 0.7, C.poison);
         g.audio.play('stomp');
-        if (e.summoned++ === 0) g.hooks.toast('Entangle! Vines bind the towers near the Treant', 'bad');
+        if (e.summoned++ === 0) g.hooks.toast('Entangle! Vines bind the towers near Antari Hska', 'bad');
       } else e.abT = 1.5;
     }
     e.ab2T -= dt;
@@ -584,13 +579,63 @@ export class EnemySystem {
     g.audio.play('summon');
   }
 
-  /** Titan, Salt Nhang, Dev, Lich King, Storm Roc, Infernal Lord and Void Herald. */
+  /** Blossom Stag, Behemoth, Storm Vishap, Titan, Salt Nhang, Dev, Lich King, Storm Roc, Infernal Lord and Void Herald. */
   private guardianAI(e: Enemy, dt: number) {
     const g = this.game, x = e.pos.x, y = e.pos.y, z = e.pos.z;
     const first = (msg: string) => e.summoned++ === 0 && g.hooks.toast(msg, 'bad');
     e.abT -= dt;
     e.ab2T -= dt;
     switch (e.type) {
+      case 'stag': {
+        if (e.summoned && e.ab2T > 0) {
+          for (const t of g.towers) if (Math.hypot(t.x - x, t.z - z) < STORM_R) t.blind = 0.3;
+          if (Math.random() < dt * 30) g.fx.burst(false, x, y + 4, z, 3, 9, 1.1, 0.4, 0.2, PETAL, PETAL_D, 2, 0.8, 5, 0.9);
+        }
+        if (e.abT > 0) break;
+        if (!g.towers.some((t) => Math.hypot(t.x - x, t.z - z) < STORM_R)) { e.abT = 1.5; break; }
+        e.abT = STORM_GAP;
+        e.ab2T = STORM_T;
+        e.stagger = 0.5;
+        g.fx.ring(x, y + 0.4, z, 1, STORM_R, 0.8, PETAL);
+        g.audio.play('whoosh');
+        first('Petal storm! Towers near the Stag can only see what is close to them');
+        break;
+      }
+      case 'behemoth': {
+        if (e.abT > 0) break;
+        const wet = g.towers.filter((t) => t.id !== 'lightning' && !t.def.support && Math.hypot(t.x - x, t.z - z) < WAVE_R);
+        if (!wet.length) { e.abT = 1.5; break; }
+        e.abT = WAVE_GAP;
+        e.stagger = 0.6;
+        for (const t of wet) t.soak = WAVE_T;
+        g.fx.ring(x, y + 0.4, z, 1, WAVE_R, 0.9, FLOOD);
+        g.fx.ring(x, y + 0.9, z, 1, WAVE_R * 0.8, 1.1, C.iceW);
+        g.fx.burst(false, x, y + 0.8, z, 34, 11, 1.0, 0.5, 0.15, FLOOD, FLOOD_D, 12, 1.1, 6, 0.9);
+        g.audio.play('stomp');
+        g.audio.play('whoosh');
+        first('Flood wave! Soaked towers fire at half speed. Lightning towers do not mind the wet');
+        break;
+      }
+      case 'vishap': {
+        if (e.abT > 0) break;
+        let top: Tower | null = null;
+        for (const t of g.towers) if (t.stun <= 0 && Math.hypot(t.x - x, t.z - z) < BOLT_R && (!top || t.y > top.y)) top = t;
+        if (!top) { e.abT = 1.5; break; }
+        e.abT = BOLT_GAP;
+        e.stagger = 0.6;
+        g.fx.bolt(top.x + 3, top.y + 30, top.z - 2, top.x, top.y + 3.5, top.z, 0.34, 0.4);
+        g.fx.ring(top.x, top.y + 0.4, top.z, 0.5, BOLT_LEAP, 0.5, C.bolt);
+        for (const t of g.towers) {
+          if (t !== top && Math.hypot(t.x - top.x, t.z - top.z) > BOLT_LEAP) continue;
+          t.stun = Math.max(t.stun, BOLT_STUN);
+          t.stunFx = 4;
+          if (t !== top) g.fx.bolt(top.x, top.y + 3.5, top.z, t.x, t.y + 3, t.z, 0.16, 0.4);
+        }
+        g.audio.play('lightning');
+        g.audio.play('thunder');
+        first('Lightning! The highest tower is struck, and the bolt leaps to its neighbours');
+        break;
+      }
       case 'titan': {
         if (e.abT > 0) break;
         // bury the furthest-reaching tower in range that is still firing
@@ -738,6 +783,23 @@ export class EnemySystem {
     }
   }
 
+  /** Makes the meshes for a kind of enemy. Troops get theirs at the start, a guardian when it first appears. */
+  private ready(id: EnemyId) {
+    if (this.meshes[id]) return;
+    // limbs are too thin to read as shadows from above; skipping them halves the shadow-pass work
+    const casts = (k: PartKind) => ENEMIES[id].scale > 0.6 && (k === 'body' || k.startsWith('head') || k === 'shell' || k === 'wingL' || k === 'wingR');
+    this.visuals[id] = enemyVisual(id);
+    this.meshes[id] = this.visuals[id].parts.map((p) => {
+      const m = new THREE.InstancedMesh(p.geo, MAT, ENEMIES[id].cap);
+      m.count = 0;
+      m.castShadow = casts(p.kind);
+      m.frustumCulled = false;
+      m.setColorAt(0, _c.set(1, 1, 1));
+      this.group.add(m);
+      return m;
+    });
+  }
+
   /** Writes all instance transforms. Called once per rendered frame. */
   render(time: number, selected: Enemy | null) {
     for (const id of ENEMY_ORDER) this.counts[id] = 0;
@@ -841,7 +903,7 @@ export class EnemySystem {
     }
     for (const id of ENEMY_ORDER) {
       const n = this.counts[id];
-      for (const m of this.meshes[id]) {
+      for (const m of this.meshes[id] ?? []) {
         m.count = n;
         m.visible = n > 0; // skip state setup for unit types not on the field
         if (n) {

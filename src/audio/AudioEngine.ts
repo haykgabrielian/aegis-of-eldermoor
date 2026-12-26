@@ -1,10 +1,10 @@
 export type Sfx =
   | 'arrow' | 'thunk' | 'cannon' | 'explosion' | 'frost' | 'frostHit' | 'nova' | 'magic' | 'magicHit' | 'poison' | 'splash' | 'lightning'
   | 'death' | 'deathBig' | 'coin' | 'build' | 'upgrade' | 'sell' | 'click' | 'hover' | 'error' | 'horn' | 'castleHit' | 'roar' | 'stomp' | 'summon'
-  | 'victory' | 'defeat' | 'waveClear' | 'select' | 'whoosh';
+  | 'victory' | 'defeat' | 'waveClear' | 'select' | 'whoosh' | 'thunder';
 
 export type MusicMode = 'off' | 'menu' | 'calm' | 'battle' | 'boss';
-type Ambient = 'motes' | 'snow' | 'embers' | 'jungle';
+type Ambient = 'motes' | 'snow' | 'embers' | 'jungle' | 'rain';
 
 /** Minimum seconds between repeats of the same sound, so volleys do not stack into noise. */
 const THROTTLE: Partial<Record<Sfx, number>> = {
@@ -183,6 +183,7 @@ export class AudioEngine {
       case 'select': this.tone('sine', 660, 880, 0.08, 0.07); break;
       case 'hover': this.tone('sine', 1250, 1250, 0.03, 0.025); break;
       case 'error': this.tone('square', 170, 120, 0.14, 0.05); this.tone('square', 127, 95, 0.16, 0.05, 0.09); break;
+      case 'thunder': this.tone('sine', 62 * r, 26, 2.4, 0.4, 0, 0.08); this.hiss(2.8, 0.3, 'lowpass', 420, 60); this.hiss(1.6, 0.16, 'lowpass', 260, 70, 1, 0.7); break;
       case 'whoosh': this.hiss(0.9, 0.2, 'bandpass', 300, 2400, 0.8); break;
       case 'horn':
         this.tone('sawtooth', 147, 147, 0.9, 0.2, 0, 0.18, undefined, 700);
@@ -335,7 +336,7 @@ export class AudioEngine {
   setAmbient(kind: Ambient) {
     this.ambient = kind;
     if (this.ambFilter && this.ctx) {
-      this.ambFilter.frequency.setTargetAtTime(kind === 'snow' ? 700 : kind === 'embers' ? 220 : 520, this.ctx.currentTime, 0.5);
+      this.ambFilter.frequency.setTargetAtTime(kind === 'rain' ? 1500 : kind === 'snow' ? 700 : kind === 'embers' ? 220 : 520, this.ctx.currentTime, 0.5);
       this.ambGain!.gain.setTargetAtTime(kind === 'snow' ? 0.34 : kind === 'embers' ? 0.4 : 0.28, this.ctx.currentTime, 0.5);
     }
   }
@@ -373,6 +374,8 @@ export class AudioEngine {
     } else if (this.ambient === 'embers' && Math.random() < 0.7) {
       for (let i = 0; i < 3; i++) this.hiss(0.05, 0.12, 'bandpass', 1800 + Math.random() * 2500, 900, 3, Math.random() * 1.1, this.ambBus);
       if (Math.random() < 0.25) this.tone('sine', 55, 38, 1.6, 0.25, 0, 0.5, this.ambBus);
+    } else if (this.ambient === 'rain') {
+      this.hiss(1.7, 0.05, 'highpass', 3600, 4200, 0.6, 0, this.ambBus);
     } else if (this.ambient === 'snow' && Math.random() < 0.3) {
       this.hiss(2.2, 0.1, 'bandpass', 500, 1100, 3, 0, this.ambBus);
     }

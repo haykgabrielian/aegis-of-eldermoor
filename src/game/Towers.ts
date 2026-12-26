@@ -10,7 +10,10 @@ const R = Math.random;
 
 /** The War Banner's pulse: a faint gold, a fraction of the usual ring brightness. */
 const RALLY: [number, number, number] = [C.gold[0] * 0.3, C.gold[1] * 0.3, C.gold[2] * 0.3];
-const STUN_A = [C.red, C.poison, C.iceW, C.dust], STUN_B = [C.ember, C.poisonD, C.ice, C.dustD];
+const PETAL: [number, number, number] = [1.5, 0.8, 1.05];
+/** Flood water. */
+const FLOOD: [number, number, number] = [0.35, 0.8, 0.95];
+const STUN_A = [C.red, C.poison, C.iceW, C.dust, C.bolt], STUN_B = [C.ember, C.poisonD, C.ice, C.dustD, C.boltD];
 
 /** Raider blows a tower takes in one wave before it loses a level. */
 export const WEAR_MAX = 4;
@@ -33,10 +36,14 @@ export class Tower {
   wear = 0;
   /** Set when the tower has lost a level this wave: further blows only shake it. */
   braced = false;
-  /** Look of the current stun: 0 slam, 1 vines, 2 ice, 3 rubble. */
+  /** Look of the current stun: 0 slam, 1 vines, 2 ice, 3 rubble, 4 lightning. */
   stunFx = 0;
   /** While above zero the tower fires slower (Frost Giant aura). */
   chill = 0;
+  /** While above zero the tower sees only part of its range (Blossom Stag's petal storm). */
+  blind = 0;
+  /** While above zero the tower is soaked and fires at half speed (Behemoth's flood wave). */
+  soak = 0;
   /** War Banner bonus currently on this tower: fire rate and damage, with the time it has left. */
   buffT = 0;
   buffRate = 0;
@@ -69,6 +76,10 @@ export class Tower {
 
   get stats(): TowerLevel {
     return this.def.levels[this.level - 1];
+  }
+  /** How far the tower can shoot right now. */
+  get reach() {
+    return this.stats.range * (this.blind > 0 ? 0.6 : 1);
   }
   get next(): TowerLevel | null {
     return this.level < 3 ? this.def.levels[this.level] : null;
@@ -114,7 +125,7 @@ export class Tower {
   }
 
   private pick(): Enemy | null {
-    const r = this.stats.range, r2 = r * r, pr = this.priority, id = this.id;
+    const r = this.reach, r2 = r * r, pr = this.priority, id = this.id;
     let best: Enemy | null = null, bs = -1e18;
     for (const e of this.game.enemies.list) {
       if (!e.alive || e.hidden) continue;
@@ -181,11 +192,20 @@ export class Tower {
       if (this.rallying && R() < 0.1) g.fx.ring(this.x, this.y + 0.3, this.z, 1, s.range, 1.1, RALLY);
       return;
     }
+    if (this.blind > 0) {
+      this.blind -= dt;
+      if (R() < dt * 7) g.particles.emit(false, this.x + (R() - 0.5) * 3, this.y + m.height * R(), this.z + (R() - 0.5) * 3, 1.2, 0.3, 0.8, 0.9, 0.3, 0.2, PETAL, PETAL);
+    }
     let rate = 1;
     if (this.buffT > 0) {
       rate += this.buffRate;
       if ((this.buffT -= dt) <= 0) this.buffRate = this.buffPow = 0;
       if (R() < dt * 2.5) g.particles.emit(true, this.x + (R() - 0.5) * 1.4, this.y + m.height * R(), this.z + (R() - 0.5) * 1.4, 0, 1.4, 0, 0.6, 0.22, 0.02, C.gold, C.goldD);
+    }
+    if (this.soak > 0) {
+      this.soak -= dt;
+      rate *= 0.5;
+      if (R() < dt * 9) g.particles.emit(false, this.x + (R() - 0.5) * 2, this.y + m.height * (0.3 + R() * 0.7), this.z + (R() - 0.5) * 2, 0, -1.5, 0, 0.6, 0.16, 0.06, FLOOD, FLOOD);
     }
     if (this.chill > 0) {
       this.chill -= dt;
@@ -196,7 +216,7 @@ export class Tower {
     let t = this.target;
     if (t) {
       const dx = t.pos.x - this.x, dz = t.pos.z - this.z;
-      if (!t.alive || t.hidden || dx * dx + dz * dz > s.range * s.range) t = null;
+      if (!t.alive || t.hidden || dx * dx + dz * dz > this.reach * this.reach) t = null;
     }
     if (!t || this.retarget <= 0) {
       t = this.pick();
@@ -273,7 +293,7 @@ export class Tower {
         break;
       case 'ice':
         if (this.shots % 4 === 0) {
-          const r2 = s.range * s.range;
+          const r2 = this.reach * this.reach;
           for (const e of g.enemies.list) {
             if (!e.alive) continue;
             const dx = e.pos.x - this.x, dz = e.pos.z - this.z;
@@ -282,7 +302,7 @@ export class Tower {
             g.enemies.slowDown(e, s.slow ?? 0.3, (s.slowTime ?? 2) + (s.freezeTime ?? 1));
             g.enemies.hit(e, s.damage, 'frost', this);
           }
-          g.fx.frostNova(this.x, this.y + 0.3, this.z, s.range);
+          g.fx.frostNova(this.x, this.y + 0.3, this.z, this.reach);
           this.pulse = 2;
           g.audio.play('nova');
         } else {

@@ -8,6 +8,7 @@ import { LAKES, PROVINCES, QUIET, WATERS } from '../config/worldMap';
 import { renderCitadels, renderTowerLevels, type Icons } from '../render/icons';
 import { medalTag } from './medal';
 import { I } from './svg';
+import '../render/guardianModels';
 
 /** The realm map and the About pages. Loaded on demand, so none of it slows the first download. */
 

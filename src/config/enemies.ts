@@ -1,6 +1,6 @@
 import type { DamageType } from './towers';
 
-export type EnemyId = 'goblin' | 'skeleton' | 'orc' | 'knight' | 'troll' | 'dragon' | 'shaman' | 'bearer' | 'bat' | 'boss' | 'wyrm' | 'treant' | 'giant' | 'titan' | 'lich' | 'roc' | 'infernal' | 'herald' | 'golem' | 'kraken' | 'nhang' | 'dev';
+export type EnemyId = 'stag' | 'vishap' | 'behemoth' | 'goblin' | 'skeleton' | 'orc' | 'knight' | 'troll' | 'dragon' | 'shaman' | 'bearer' | 'bat' | 'boss' | 'wyrm' | 'treant' | 'giant' | 'titan' | 'lich' | 'roc' | 'infernal' | 'herald' | 'golem' | 'kraken' | 'nhang' | 'dev';
 
 export interface EnemyDef {
   id: EnemyId;
@@ -42,7 +42,7 @@ export const DEV_HEADS: [name: string, wards: DamageType[]][] = [
   ['Iron head', ['physical', 'explosive']], ['Witch head', ['magic', 'lightning']], ['Horned head', ['frost', 'poison']],
 ];
 
-export const ENEMY_ORDER: EnemyId[] = ['goblin', 'skeleton', 'orc', 'knight', 'troll', 'dragon', 'shaman', 'bearer', 'bat', 'boss', 'wyrm', 'treant', 'giant', 'titan', 'lich', 'roc', 'infernal', 'golem', 'kraken', 'nhang', 'dev', 'herald'];
+export const ENEMY_ORDER: EnemyId[] = ['goblin', 'skeleton', 'orc', 'knight', 'troll', 'dragon', 'shaman', 'bearer', 'bat', 'boss', 'wyrm', 'stag', 'treant', 'giant', 'titan', 'lich', 'roc', 'infernal', 'golem', 'kraken', 'herald', 'vishap', 'nhang', 'dev', 'behemoth'];
 
 export const ENEMIES: Record<EnemyId, EnemyDef> = {
   goblin: {
@@ -112,8 +112,14 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     scale: 1.7, radius: 1.9, height: 4.6, stride: 1.5, chill: 0.3, regen: 0,
     traits: ['Burrows', 'Untargetable underground', 'Summons', 'Immune to freeze'], cap: 2, boss: true,
   },
+  stag: {
+    id: 'stag', name: 'Blossom Stag', desc: 'The old spirit of the orchards, wearing a flowering tree for antlers. When it tosses its head, a storm of petals hides the road from every tower around it.',
+    hp: 3100, speed: 1.45, gold: 450, damage: 6, armor: 0.2, resist: { explosive: 1.2, poison: 0.8 }, flying: false,
+    scale: 2.3, radius: 1.9, height: 6.4, stride: 1.3, chill: 0.3, regen: 0,
+    traits: ['Petal storm', 'Shortens tower range', 'Weak to explosives', 'Immune to freeze'], cap: 2, boss: true,
+  },
   treant: {
-    id: 'treant', name: 'Elder Treant', desc: 'The oldest tree of the jungle, walking. It binds nearby towers in vines and regrows its bark, unless poison rots it.',
+    id: 'treant', name: 'Antari Hska', desc: 'The oldest tree of the jungle, walking. It binds nearby towers in vines and regrows its bark, unless poison rots it.',
     hp: 3300, speed: 1.3, gold: 450, damage: 6, armor: 0.4, resist: { poison: 1.35, lightning: 0.8, frost: 0.9 }, flying: false,
     scale: 2.5, radius: 1.9, height: 6.0, stride: 1.2, chill: 0.3, regen: 0.004,
     traits: ['Entangles towers', 'Regrows', 'Thick bark', 'Immune to freeze'], cap: 2, boss: true,
@@ -171,6 +177,18 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     hp: 3050, speed: 1.2, gold: 450, damage: 6, armor: 0.1, resist: {}, flying: false,
     scale: 2.6, radius: 2.0, height: 6.6, stride: 1.2, chill: 0.3, regen: 0,
     traits: ['Three heads', 'Each head halves two damage types', 'Stuns towers when a head falls', 'Immune to freeze'], cap: 2, boss: true,
+  },
+  behemoth: {
+    id: 'behemoth', name: 'Behemoth', desc: 'The beast too big for the Ark. It swam the flood instead, and still carries it: every heavy step throws up a wave that soaks the towers around it.',
+    hp: 3000, speed: 1.25, gold: 450, damage: 6, armor: 0.25, resist: { lightning: 1.3, frost: 0.8, physical: 0.9 }, flying: false,
+    scale: 2.5, radius: 2.1, height: 5.6, stride: 1.15, chill: 0.3, regen: 0,
+    traits: ['Flood waves', 'Soaked towers fire slowly', 'Weak to lightning', 'Immune to freeze'], cap: 2, boss: true,
+  },
+  vishap: {
+    id: 'vishap', name: 'Storm Vishap', desc: 'The thunder-dragon of the old mountain tales. It calls lightning down on the highest tower near it, and the bolt leaps to every tower standing close by.',
+    hp: 2800, speed: 1.35, gold: 450, damage: 6, armor: 0.25, resist: { lightning: 0.4, frost: 1.25 }, flying: false,
+    scale: 2.4, radius: 2.0, height: 6.0, stride: 1.25, chill: 0.3, regen: 0,
+    traits: ['Calls lightning', 'Strikes high towers', 'Bolts leap', 'Resists lightning', 'Immune to freeze'], cap: 2, boss: true,
   },
   kraken: {
     id: 'kraken', name: 'Kraken', desc: 'The terror of the isles, hauled up onto the road. Its tentacles drag the nearest towers under, and arrows slide off its hide.',
